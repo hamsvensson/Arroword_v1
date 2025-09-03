@@ -1,0 +1,164 @@
+.puzzle-solver {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.solver-header {
+  text-align: center;
+  margin-bottom: 30px;
+  background: white;
+  padding: 30px;
+  border-radius: 8px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+
+.solver-header h1 {
+  font-size: 2.5rem;
+  margin-bottom: 15px;
+  color: #333;
+}
+
+.difficulty {
+  font-size: 1.1rem;
+  color: #666;
+  margin-bottom: 10px;
+}
+
+.description {
+  color: #555;
+  line-height: 1.6;
+}
+
+.solver-content {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 30px;
+  margin-bottom: 30px;
+}
+
+.puzzle-grid-section,
+.clues-section {
+  background: white;
+  padding: 20px;
+  border-radius: 8px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+
+.puzzle-grid-section h3,
+.clues-section h3 {
+  margin-bottom: 20px;
+  color: #333;
+  border-bottom: 2px solid #007bff;
+  padding-bottom: 10px;
+}
+
+.puzzle-grid {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.grid-row {
+  display: flex;
+}
+
+.grid-cell {
+  width: 40px;
+  height: 40px;
+  border: 1px solid #ccc;
+  text-align: center;
+  font-size: 18px;
+  font-weight: bold;
+  text-transform: uppercase;
+  background: white;
+  transition: all 0.2s ease;
+}
+
+.grid-cell:focus {
+  outline: none;
+  border-color: #007bff;
+  box-shadow: 0 0 0 2px rgba(0, 123, 255, 0.25);
+  background: #f8f9fa;
+}
+
+.grid-cell.blocked {
+  background: #333;
+  color: white;
+  cursor: not-allowed;
+}
+
+.clues-container {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.across-clues,
+.down-clues h4 {
+  margin-bottom: 15px;
+  color: #555;
+  font-size: 1.1rem;
+}
+
+.clue-item {
+  padding: 10px;
+  border: 1px solid #e0e0e0;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  background: #f8f9fa;
+}
+
+.clue-item:hover {
+  background: #e7f3ff;
+  border-color: #007bff;
+}
+
+.clue-item.selected {
+  background: #007bff;
+  color: white;
+  border-color: #007bff;
+}
+
+.clue-number {
+  font-weight: bold;
+  margin-right: 10px;
+}
+
+.clue-text {
+  font-size: 14px;
+}
+
+.solver-actions {
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+  padding: 20px;
+  background: white;
+  border-radius: 8px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+
+/* Responsive design */
+@media (max-width: 768px) {
+  .solver-content {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+  
+  .solver-header h1 {
+    font-size: 2rem;
+  }
+  
+  .grid-cell {
+    width: 30px;
+    height: 30px;
+    font-size: 14px;
+  }
+  
+  .solver-actions {
+    flex-direction: column;
+    align-items: center;
+  }
+}
+

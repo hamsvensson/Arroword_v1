@@ -1,0 +1,73 @@
+.puzzle-creator {
+  max-width: 1000px;
+  margin: 0 auto;
+}
+
+.creator-header {
+  text-align: center;
+  margin-bottom: 30px;
+}
+
+.creator-header h1 {
+  font-size: 2.5rem;
+  margin-bottom: 20px;
+  color: #333;
+}
+
+.creator-tabs {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 30px;
+}
+
+.tab {
+  padding: 12px 24px;
+  border: 2px solid #e0e0e0;
+  background: white;
+  color: #666;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  font-weight: 500;
+}
+
+.tab:hover {
+  border-color: #007bff;
+  color: #007bff;
+}
+
+.tab.active {
+  background: #007bff;
+  color: white;
+  border-color: #007bff;
+}
+
+.creator-content {
+  background: white;
+  border-radius: 8px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  margin-bottom: 30px;
+  min-height: 500px;
+}
+
+/* Removed creator-actions styles - no longer needed */
+
+/* Responsive design */
+@media (max-width: 768px) {
+  .creator-header h1 {
+    font-size: 2rem;
+  }
+  
+  .creator-tabs {
+    flex-direction: column;
+    align-items: center;
+  }
+  
+  .tab {
+    width: 100%;
+    max-width: 300px;
+  }
+  
+  /* Removed creator-actions responsive styles - no longer needed */
+}

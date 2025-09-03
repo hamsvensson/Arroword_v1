@@ -1,0 +1,1534 @@
+import React, { useState } from 'react';
+import './GridEditor.css';
+
+interface GridCell {
+  type: 'letter' | 'clue' | 'clue-extension';
+  value: string;
+  clueId?: string;
+  arrowDirection?: 'up' | 'down' | 'left' | 'right';
+  extendedFrom?: { row: number; col: number }; // Reference to the main clue cell
+}
+
+interface GridEditorProps {
+  grid: GridCell[][];
+  onGridChange: (grid: GridCell[][]) => void;
+  onCluesUpdate?: (clues: Array<{
+    id: string;
+    text: string;
+    answer: string;
+    direction: 'across' | 'down';
+    startRow: number;
+    startCol: number;
+    length: number;
+    clueCellRow: number;
+    clueCellCol: number;
+    answerCells: Array<{ row: number; col: number }>;
+  }>) => void;
+}
+
+const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpdate }) => {
+  const [selectedCell, setSelectedCell] = useState<{ row: number; col: number } | null>(null);
+  const [cellType, setCellType] = useState<'letter' | 'clue' | 'clue-extension'>('letter');
+  const [arrowDirection, setArrowDirection] = useState<'up' | 'down' | 'left' | 'right' | 'up-right' | 'down-right' | 'right-down' | 'left-down'>('right');
+  const [contextMenu, setContextMenu] = useState<{ row: number; col: number; x: number; y: number } | null>(null);
+  const [editingClueId, setEditingClueId] = useState<string | null>(null);
+  const [editingClueText, setEditingClueText] = useState<string>('');
+  const [showSaveModal, setShowSaveModal] = useState<boolean>(false);
+  const [puzzleTitle, setPuzzleTitle] = useState<string>('');
+  const [puzzleDescription, setPuzzleDescription] = useState<string>('');
+  const [puzzleDifficulty, setPuzzleDifficulty] = useState<'easy' | 'medium' | 'hard'>('medium');
+  const [showSavedPuzzlesModal, setShowSavedPuzzlesModal] = useState<boolean>(false);
+  const [savedPuzzles, setSavedPuzzles] = useState<Array<{
+    id: number;
+    title: string;
+    description: string;
+    difficulty: string;
+    grid_width: number;
+    grid_height: number;
+    created_at: string;
+  }>>([]);
+  
+  // Multi-selection state for clue merging
+  const [selectedClueCells, setSelectedClueCells] = useState<Array<{ row: number; col: number }>>([]);
+  const [isMultiSelectMode, setIsMultiSelectMode] = useState<boolean>(false);
+
+  const handleCellClick = (row: number, col: number) => {
+    // Handle multi-select mode
+    if (isMultiSelectMode) {
+      handleCellSelection(row, col);
+      return;
+    }
+    
+    setSelectedCell({ row, col });
+    
+    // If clicking in clue mode, convert the cell to a clue cell
+    if (cellType === 'clue' && grid[row][col].type !== 'clue') {
+      const newGrid = [...grid];
+      newGrid[row][col] = {
+        type: 'clue',
+        value: '',
+        arrowDirection: arrowDirection
+      };
+      onGridChange(newGrid);
+      
+      // Calculate and update clues
+      const updatedClues = calculateAnswerSequences(newGrid);
+      if (onCluesUpdate) {
+        onCluesUpdate(updatedClues);
+      }
+      
+      // Automatically switch back to letter mode after placing clue cell
+      setCellType('letter');
+      
+      // Automatically focus on the first answer cell
+      setTimeout(() => {
+        const firstAnswerCell = getFirstAnswerCell(row, col, arrowDirection);
+        if (firstAnswerCell) {
+          const nextInput = document.querySelector(`[data-row="${firstAnswerCell.row}"][data-col="${firstAnswerCell.col}"] .cell-input`) as HTMLInputElement;
+          if (nextInput) {
+            nextInput.focus();
+          }
+        }
+      }, 100); // Small delay to ensure the grid is updated
+    }
+    
+    // If clicking in blank clue mode, convert the cell to a blank clue cell
+    if (cellType === 'clue-extension' && grid[row][col].type !== 'clue-extension') {
+      const newGrid = [...grid];
+      newGrid[row][col] = {
+        type: 'clue-extension',
+        value: '',
+        extendedFrom: null // Will be set when merged
+      };
+      onGridChange(newGrid);
+      
+      // Automatically switch back to letter mode after placing blank clue cell
+      setCellType('letter');
+    }
+  };
+
+  const handleCellInput = (row: number, col: number, value: string) => {
+    const newGrid = [...grid];
+    if (cellType === 'letter') {
+      newGrid[row][col] = {
+        type: 'letter',
+        value: value.toUpperCase()
+      };
+      
+      // Auto-advance to next cell if this cell is part of an answer sequence
+      const clues = calculateAnswerSequences(newGrid);
+      const currentClue = clues.find(clue => 
+        clue.answerCells.some(cell => cell.row === row && cell.col === col)
+      );
+      
+      if (currentClue && value.length > 0) {
+        // Find the next cell in the answer sequence
+        const currentIndex = currentClue.answerCells.findIndex(cell => 
+          cell.row === row && cell.col === col
+        );
+        
+        if (currentIndex < currentClue.answerCells.length - 1) {
+          // Move to next cell in sequence
+          const nextCell = currentClue.answerCells[currentIndex + 1];
+          setTimeout(() => {
+            const nextInput = document.querySelector(`[data-row="${nextCell.row}"][data-col="${nextCell.col}"] .cell-input`) as HTMLInputElement;
+            if (nextInput) {
+              nextInput.focus();
+            }
+          }, 50); // Small delay to ensure the current input is processed
+        }
+      }
+    } else {
+      // For clue cells, preserve the existing arrow direction
+      const existingCell = grid[row][col];
+      newGrid[row][col] = {
+        type: 'clue',
+        value: value,
+        arrowDirection: existingCell.type === 'clue' ? existingCell.arrowDirection : arrowDirection
+      };
+    }
+    onGridChange(newGrid);
+    
+    // Recalculate clues when letter values change
+    const updatedClues = calculateAnswerSequences(newGrid);
+    if (onCluesUpdate) {
+      onCluesUpdate(updatedClues);
+    }
+  };
+
+  const handleCellKeyDown = (row: number, col: number, e: React.KeyboardEvent) => {
+    console.log('Key pressed:', e.key, 'on cell:', row, col, 'type:', grid[row][col].type);
+    
+    if (e.key === 'Backspace' || e.key === 'Delete') {
+      const cell = grid[row][col];
+      console.log('Handling backspace/delete for cell:', cell);
+      
+      if (cell.type === 'clue') {
+        // Show warning for clue cells
+        e.preventDefault();
+        console.log('Showing confirmation for clue cell removal');
+        if (window.confirm('Are you sure you want to remove this clue cell? This will also remove the associated answer sequence.')) {
+          console.log('User confirmed clue cell removal');
+          removeClueCell(row, col);
+          
+          // Move to previous cell on backspace
+          if (col > 0) {
+            const prevCell = document.querySelector(`[data-row="${row}"][data-col="${col - 1}"] .cell-input, [data-row="${row}"][data-col="${col - 1}"] .clue-input`) as HTMLInputElement;
+            if (prevCell) prevCell.focus();
+          }
+        }
+      } else if (cell.type === 'letter') {
+        // Handle letter cells normally
+        console.log('Handling letter cell backspace');
+        const newGrid = [...grid];
+        newGrid[row][col] = { type: 'letter', value: '' };
+        onGridChange(newGrid);
+        
+        // Move to previous cell on backspace
+        if (e.key === 'Backspace' && col > 0) {
+          const prevCell = document.querySelector(`[data-row="${row}"][data-col="${col - 1}"] .cell-input, [data-row="${row}"][data-col="${col - 1}"] .clue-input`) as HTMLInputElement;
+          if (prevCell) prevCell.focus();
+        }
+      }
+    } else if (e.key === 'ArrowRight' && col < grid[0].length - 1) {
+      const nextCell = document.querySelector(`[data-row="${row}"][data-col="${col + 1}"] .cell-input, [data-row="${row}"][data-col="${col + 1}"] .clue-input`) as HTMLInputElement;
+      if (nextCell) nextCell.focus();
+    } else if (e.key === 'ArrowLeft' && col > 0) {
+      const prevCell = document.querySelector(`[data-row="${row}"][data-col="${col - 1}"] .cell-input, [data-row="${row}"][data-col="${col - 1}"] .clue-input`) as HTMLInputElement;
+      if (prevCell) prevCell.focus();
+    } else if (e.key === 'ArrowDown' && row < grid.length - 1) {
+      const nextCell = document.querySelector(`[data-row="${row + 1}"][data-col="${col}"] .cell-input, [data-row="${row + 1}"][data-col="${col}"] .clue-input`) as HTMLInputElement;
+      if (nextCell) nextCell.focus();
+    } else if (e.key === 'ArrowUp' && row > 0) {
+      const prevCell = document.querySelector(`[data-row="${row - 1}"][data-col="${col}"] .clue-input, [data-row="${row - 1}"][data-col="${col}"] .cell-input`) as HTMLInputElement;
+      if (prevCell) prevCell.focus();
+    }
+  };
+
+  const clearGrid = () => {
+    const newGrid = grid.map(row => row.map(() => ({ type: 'letter', value: '' })));
+    onGridChange(newGrid);
+  };
+
+  const fillGridRandomly = () => {
+    const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    const newGrid = grid.map(row => 
+      row.map(() => ({ 
+        type: 'letter', 
+        value: letters[Math.floor(Math.random() * letters.length)] 
+      }))
+    );
+    onGridChange(newGrid);
+  };
+
+  const getArrowSymbol = (direction: string) => {
+    switch (direction) {
+      case 'up': return '↗';
+      case 'down': return '↘';
+      case 'left': return '↙';
+      case 'right': return '→';
+      case 'up-right': return '↑→';
+      case 'down-right': return '↓→';
+      case 'right-down': return '→↓';
+      case 'left-down': return '←↓';
+      default: return '→';
+    }
+  };
+
+  // Calculate answer sequences from clue cells
+  const calculateAnswerSequences = (grid: GridCell[][]) => {
+    const clues: Array<{
+      id: string;
+      text: string;
+      answer: string;
+      direction: 'across' | 'down';
+      startRow: number;
+      startCol: number;
+      length: number;
+      clueCellRow: number;
+      clueCellCol: number;
+      answerCells: Array<{ row: number; col: number }>;
+    }> = [];
+
+    for (let row = 0; row < grid.length; row++) {
+      for (let col = 0; col < grid[row].length; col++) {
+        const cell = grid[row][col];
+        // Only process main clue cells (not extensions)
+        if (cell.type === 'clue' && cell.arrowDirection && !cell.extendedFrom) {
+          const clueId = `clue-${row}-${col}`;
+          let direction: 'across' | 'down';
+          let answerCells: Array<{ row: number; col: number }> = [];
+          let answer = '';
+
+          // Determine direction and calculate answer sequence
+          if (cell.arrowDirection === 'right' || cell.arrowDirection === 'up' || cell.arrowDirection === 'down' || 
+              cell.arrowDirection === 'up-right' || cell.arrowDirection === 'down-right') {
+            direction = 'across';
+            let startRow = row;
+            let startCol = col;
+            
+            if (cell.arrowDirection === 'right') {
+              startCol = col + 1;
+            } else if (cell.arrowDirection === 'up') {
+              startRow = row - 1;
+            } else if (cell.arrowDirection === 'down') {
+              startRow = row + 1;
+            } else if (cell.arrowDirection === 'up-right') {
+              startRow = row - 1;
+              startCol = col + 1;
+            } else if (cell.arrowDirection === 'down-right') {
+              startRow = row + 1;
+              startCol = col + 1;
+            }
+            
+            if (startRow >= 0 && startRow < grid.length && startCol >= 0 && startCol < grid[startRow].length) {
+              let currentCol = startCol;
+              while (currentCol >= 0 && currentCol < grid[startRow].length && grid[startRow][currentCol].type === 'letter') {
+                answerCells.push({ row: startRow, col: currentCol });
+                answer += grid[startRow][currentCol].value || '';
+                currentCol += 1; // Always go right (EAST)
+              }
+            }
+          } else if (cell.arrowDirection === 'left' || cell.arrowDirection === 'right-down' || cell.arrowDirection === 'left-down') {
+            direction = 'down';
+            let startRow = row;
+            let startCol = col;
+            
+            if (cell.arrowDirection === 'left') {
+              startCol = col - 1;
+            } else if (cell.arrowDirection === 'right-down') {
+              startRow = row + 1;
+              startCol = col + 1;
+            } else if (cell.arrowDirection === 'left-down') {
+              startRow = row + 1;
+              startCol = col - 1;
+            }
+            
+            if (startRow >= 0 && startRow < grid.length && startCol >= 0 && startCol < grid[startRow].length) {
+              let currentRow = startRow;
+              while (currentRow >= 0 && currentRow < grid.length && grid[currentRow][startCol].type === 'letter') {
+                answerCells.push({ row: currentRow, col: startCol });
+                answer += grid[currentRow][startCol].value || '';
+                currentRow += 1; // Always go down (SOUTH)
+              }
+            }
+          }
+
+          if (answerCells.length > 0) {
+            clues.push({
+              id: clueId,
+              text: cell.value || '',
+              answer: answer,
+              direction,
+              startRow: answerCells[0].row,
+              startCol: answerCells[0].col,
+              length: answerCells.length,
+              clueCellRow: row,
+              clueCellCol: col,
+              answerCells
+            });
+          }
+        }
+      }
+    }
+
+    return clues;
+  };
+
+  // Check if a cell is part of an answer sequence
+  const isAnswerCell = (row: number, col: number) => {
+    const clues = calculateAnswerSequences(grid);
+    return clues.some(clue => 
+      clue.answerCells.some(cell => cell.row === row && cell.col === col)
+    );
+  };
+
+  // Check if the puzzle is valid for saving
+  const hasValidPuzzle = () => {
+    // Check if the grid has any meaningful content
+    const hasClueCells = grid.some(row => row.some(cell => cell.type === 'clue'));
+    const hasClueExtensions = grid.some(row => row.some(cell => cell.type === 'clue-extension'));
+    const hasLetterCells = grid.some(row => row.some(cell => cell.type === 'letter' && cell.value.trim() !== ''));
+    
+    console.log('hasValidPuzzle check:', {
+      hasClueCells,
+      hasClueExtensions,
+      hasLetterCells,
+      grid: grid
+    });
+    
+    // Allow saving if there are either clue cells (including extensions) OR letter cells with content
+    const isValid = hasClueCells || hasClueExtensions || hasLetterCells;
+    console.log('Puzzle is valid:', isValid);
+    return isValid;
+  };
+
+  // Handle save puzzle button click
+  const handleSavePuzzle = () => {
+    if (hasValidPuzzle()) {
+      setShowSaveModal(true);
+    }
+  };
+
+  // View saved puzzles
+  const handleViewSavedPuzzles = async () => {
+    try {
+      const response = await fetch('http://localhost:3001/api/puzzles');
+      if (response.ok) {
+        const result = await response.json();
+        setSavedPuzzles(result.data);
+        setShowSavedPuzzlesModal(true);
+      } else {
+        throw new Error('Failed to fetch puzzles');
+      }
+    } catch (error) {
+      console.error('Error fetching saved puzzles:', error);
+      alert('Failed to fetch saved puzzles. Please try again.');
+    }
+  };
+
+  // Load a saved puzzle into the editor
+  const handleLoadPuzzle = async (puzzleId: number) => {
+    try {
+      const response = await fetch(`http://localhost:3001/api/puzzles/${puzzleId}`);
+      if (response.ok) {
+        const result = await response.json();
+        const puzzle = result.data;
+        
+        console.log('Loading puzzle:', puzzle);
+        
+        // Handle grid data - might already be parsed or might be a string
+        let gridData;
+        try {
+          if (typeof puzzle.grid_data === 'string') {
+            gridData = JSON.parse(puzzle.grid_data);
+          } else {
+            gridData = puzzle.grid_data;
+          }
+        } catch (parseError) {
+          console.error('Error parsing grid data:', parseError);
+          throw new Error('Failed to parse puzzle grid data');
+        }
+        
+        console.log('Parsed grid data:', gridData);
+        
+        // Update the grid with the loaded puzzle
+        onGridChange(gridData);
+        
+        // Let the frontend recalculate clues from the grid data
+        // This ensures the clues are in the correct format
+        const recalculatedClues = calculateAnswerSequences(gridData);
+        if (onCluesUpdate) {
+          onCluesUpdate(recalculatedClues);
+        }
+        
+        // Set the puzzle metadata for saving
+        setPuzzleTitle(puzzle.title);
+        setPuzzleDescription(puzzle.description || '');
+        setPuzzleDifficulty(puzzle.difficulty);
+        
+        // Close the modal
+        setShowSavedPuzzlesModal(false);
+        
+        // Show success message
+        alert(`Puzzle "${puzzle.title}" loaded successfully!`);
+      } else {
+        throw new Error('Failed to load puzzle');
+      }
+    } catch (error) {
+      console.error('Error loading puzzle:', error);
+      alert('Failed to load puzzle. Please try again.');
+    }
+  };
+
+  // Delete a saved puzzle
+  const handleDeletePuzzle = async (puzzleId: number, puzzleTitle: string) => {
+    if (confirm(`Are you sure you want to delete "${puzzleTitle}"? This action cannot be undone.`)) {
+      try {
+        const response = await fetch(`http://localhost:3001/api/puzzles/${puzzleId}`, {
+          method: 'DELETE'
+        });
+        
+        if (response.ok) {
+          // Remove the puzzle from the local state
+          setSavedPuzzles(prev => prev.filter(p => p.id !== puzzleId));
+          alert(`Puzzle "${puzzleTitle}" deleted successfully!`);
+        } else {
+          throw new Error('Failed to delete puzzle');
+        }
+      } catch (error) {
+        console.error('Error deleting puzzle:', error);
+        alert('Failed to delete puzzle. Please try again.');
+      }
+    }
+  };
+
+  // Save puzzle to backend
+  const savePuzzleToBackend = async () => {
+    try {
+      const puzzleData = {
+        title: puzzleTitle || 'Untitled Arroword Puzzle',
+        description: puzzleDescription || '',
+        difficulty: puzzleDifficulty,
+        grid: grid,
+        clues: calculateAnswerSequences(grid),
+        gridSize: { rows: grid.length, cols: grid[0].length },
+        createdAt: new Date().toISOString()
+      };
+
+      const response = await fetch('http://localhost:3001/api/puzzles', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(puzzleData),
+      });
+
+      if (response.ok) {
+        const savedPuzzle = await response.json();
+        console.log('Saved puzzle response:', savedPuzzle);
+        
+        // Use the title from the response data, or fall back to the input title
+        const puzzleTitle = savedPuzzle.data?.title || savedPuzzle.title || puzzleTitle || 'Untitled Puzzle';
+        alert(`Puzzle "${puzzleTitle}" saved successfully!`);
+        
+        setShowSaveModal(false);
+        setPuzzleTitle('');
+        setPuzzleDescription('');
+        setPuzzleDifficulty('medium');
+      } else {
+        throw new Error('Failed to save puzzle');
+      }
+    } catch (error) {
+      console.error('Error saving puzzle:', error);
+      alert('Failed to save puzzle. Please try again.');
+    }
+  };
+
+  // Get arrow path for visual display
+  const getArrowPath = (clueRow: number, clueCol: number, direction: string) => {
+    const firstCell = getFirstAnswerCell(clueRow, clueCol, direction);
+    if (!firstCell) return null;
+
+    const clueRect = document.querySelector(`[data-row="${clueRow}"][data-col="${clueCol}"]`)?.getBoundingClientRect();
+    const firstCellRect = document.querySelector(`[data-row="${firstCell.row}"][data-col="${firstCell.col}"]`)?.getBoundingClientRect();
+    
+    if (!clueRect || !firstCellRect) return null;
+
+    const gridContainer = document.querySelector('.grid-container')?.getBoundingClientRect();
+    if (!gridContainer) return null;
+
+    // Calculate positions with margins inside cells
+    let clueX, clueY, firstX, firstY, intermediateX, intermediateY;
+    const margin = 8; // Margin from cell borders
+    
+    if (['right', 'up-right', 'down-right'].includes(direction)) {
+      // Arrow goes right - start from right edge of clue, end at left edge of answer
+      clueX = clueRect.left - gridContainer.left + clueRect.width;
+      clueY = clueRect.top - gridContainer.top + clueRect.height / 2;
+      firstX = firstCellRect.left - gridContainer.left + margin;
+      firstY = firstCellRect.top - gridContainer.top + firstCellRect.height / 2;
+      
+      // For compound directions, calculate intermediate point with proper margins
+      if (['up-right', 'down-right'].includes(direction)) {
+        // Start 20% from the border inside the clue cell
+        clueX = clueRect.left - gridContainer.left + clueRect.width * 0.8;
+        // Turn in the middle of the target cell (cell above/below)
+        intermediateX = clueX;
+        intermediateY = firstCellRect.top - gridContainer.top + firstCellRect.height / 2;
+      }
+    } else if (['left'].includes(direction)) {
+      // Arrow goes left - start from left edge of clue, end at right edge of answer
+      clueX = clueRect.left - gridContainer.left;
+      clueY = clueRect.top - gridContainer.top + clueRect.height / 2;
+      firstX = firstCellRect.left - gridContainer.left + firstCellRect.width - margin;
+      firstY = firstCellRect.top - gridContainer.top + firstCellRect.height / 2;
+    } else if (['down', 'right-down', 'left-down'].includes(direction)) {
+      // Arrow goes down - start from bottom edge of clue, end at top edge of answer
+      clueX = clueRect.left - gridContainer.left + clueRect.width / 2;
+      clueY = clueRect.top - gridContainer.top + clueRect.height;
+      firstX = firstCellRect.left - gridContainer.left + firstCellRect.width / 2;
+      firstY = firstCellRect.top - gridContainer.top + margin;
+      
+      // For compound directions, calculate intermediate point with proper margins
+      if (['right-down', 'left-down'].includes(direction)) {
+        // Start 20% from the border inside the clue cell
+        if (direction === 'right-down') {
+          clueX = clueRect.left - gridContainer.left + clueRect.width * 0.8;
+        } else {
+          clueX = clueRect.left - gridContainer.left + clueRect.width * 0.2;
+        }
+        // Turn in the middle of the target cell (cell to the side)
+        intermediateX = firstCellRect.left - gridContainer.left + firstCellRect.width / 2;
+        intermediateY = clueY;
+      }
+    } else if (['up'].includes(direction)) {
+      // Arrow goes up - start from top edge of clue, end at bottom edge of answer
+      clueX = clueRect.left - gridContainer.left + clueRect.width / 2;
+      clueY = clueRect.top - gridContainer.top;
+      firstX = firstCellRect.left - gridContainer.left + firstCellRect.width / 2;
+      firstY = firstCellRect.top - gridContainer.top + firstCellRect.height - margin;
+    }
+
+    return { 
+      startX: clueX, 
+      startY: clueY, 
+      endX: firstX, 
+      endY: firstY,
+      intermediateX,
+      intermediateY,
+      hasIntermediate: ['up-right', 'down-right', 'right-down', 'left-down'].includes(direction)
+    };
+  };
+
+  // Get the first answer cell position based on clue cell and arrow direction
+  const getFirstAnswerCell = (clueRow: number, clueCol: number, direction: 'up' | 'down' | 'left' | 'right' | 'up-right' | 'down-right' | 'right-down' | 'left-down') => {
+    let firstRow = clueRow;
+    let firstCol = clueCol;
+    
+    switch (direction) {
+      case 'up':
+        firstRow = clueRow - 1;
+        break;
+      case 'down':
+        firstRow = clueRow + 1;
+        break;
+      case 'left':
+        firstCol = clueCol - 1;
+        break;
+      case 'right':
+        firstCol = clueCol + 1;
+        break;
+      case 'up-right':
+        firstRow = clueRow - 1;
+        firstCol = clueCol + 1;
+        break;
+      case 'down-right':
+        firstRow = clueRow + 1;
+        firstCol = clueCol + 1;
+        break;
+      case 'right-down':
+        firstRow = clueRow + 1;
+        firstCol = clueCol + 1;
+        break;
+      case 'left-down':
+        firstRow = clueRow + 1;
+        firstCol = clueCol - 1;
+        break;
+    }
+    
+    // Check if the calculated position is within grid bounds
+    if (firstRow >= 0 && firstRow < grid.length && firstCol >= 0 && firstCol < grid[0].length) {
+      return { row: firstRow, col: firstCol };
+    }
+    
+    return null;
+  };
+
+  // Remove a clue cell and convert it back to a letter cell
+  const removeClueCell = (row: number, col: number) => {
+    const newGrid = [...grid];
+    newGrid[row][col] = { type: 'letter', value: '' };
+    
+    // Also remove any clue extensions that were extended from this cell
+    for (let r = 0; r < newGrid.length; r++) {
+      for (let c = 0; c < newGrid[r].length; c++) {
+        if (newGrid[r][c].type === 'clue-extension' && 
+            newGrid[r][c].extendedFrom?.row === row && 
+            newGrid[r][c].extendedFrom?.col === col) {
+          newGrid[r][c] = { type: 'letter', value: '' };
+        }
+      }
+    }
+    
+    onGridChange(newGrid);
+    
+    // Recalculate clues
+    const updatedClues = calculateAnswerSequences(newGrid);
+    if (onCluesUpdate) {
+      onCluesUpdate(updatedClues);
+    }
+    
+    // Close context menu
+    setContextMenu(null);
+  };
+  
+  // Remove a clue extension cell and convert it back to a letter cell
+  const removeClueExtension = (row: number, col: number) => {
+    const newGrid = [...grid];
+    newGrid[row][col] = { type: 'letter', value: '' };
+    
+    onGridChange(newGrid);
+    
+    // Recalculate clues
+    const updatedClues = calculateAnswerSequences(newGrid);
+    if (onCluesUpdate) {
+      onCluesUpdate(updatedClues);
+    }
+  };
+
+  // Handle right-click to show context menu
+  const handleCellRightClick = (e: React.MouseEvent, row: number, col: number) => {
+    e.preventDefault();
+    const cell = grid[row][col];
+    if (cell.type === 'clue' || cell.type === 'clue-extension') {
+      setContextMenu({ row, col, x: e.clientX, y: e.clientY });
+    }
+  };
+
+  // Handle context menu actions
+  const handleContextMenuAction = (action: 'remove' | 'edit') => {
+    if (contextMenu) {
+      if (action === 'remove') {
+        const cell = grid[contextMenu.row][contextMenu.col];
+        if (cell.type === 'clue') {
+          removeClueCell(contextMenu.row, contextMenu.col);
+        } else if (cell.type === 'clue-extension') {
+          removeClueExtension(contextMenu.row, contextMenu.col);
+        }
+      }
+      // TODO: Add edit functionality if needed
+      setContextMenu(null);
+    }
+  };
+
+  // Remove all clue cells from the grid
+  const removeAllClueCells = () => {
+    const newGrid = grid.map(row => 
+      row.map(cell => 
+        (cell.type === 'clue' || cell.type === 'clue-extension') ? { type: 'letter', value: '' } : cell
+      )
+    );
+    onGridChange(newGrid);
+    
+    // Recalculate clues
+    const updatedClues = calculateAnswerSequences(newGrid);
+    if (onCluesUpdate) {
+      onCluesUpdate(updatedClues);
+    }
+  };
+
+  // Close context menu when clicking outside
+  
+  // Toggle multi-select mode for clue merging
+  const toggleMultiSelectMode = () => {
+    setIsMultiSelectMode(!isMultiSelectMode);
+    if (!isMultiSelectMode) {
+      setSelectedClueCells([]);
+    }
+  };
+  
+  // Handle cell selection for merging
+  const handleCellSelection = (row: number, col: number) => {
+    if (!isMultiSelectMode) return;
+    
+    const cell = grid[row][col];
+    if (cell.type === 'clue' || cell.type === 'clue-extension') {
+      const isAlreadySelected = selectedClueCells.some(
+        selected => selected.row === row && selected.col === col
+      );
+      
+      if (isAlreadySelected) {
+        // Deselect the cell
+        setSelectedClueCells(prev => 
+          prev.filter(selected => !(selected.row === row && selected.col === col))
+        );
+      } else {
+        // Select the cell
+        setSelectedClueCells(prev => [...prev, { row, col }]);
+      }
+    }
+  };
+  
+  // Handle mouse move during drag
+  const handleMouseMove = (e: React.MouseEvent) => {
+    if (!isDragging || !dragStart || !dragDirection) return;
+    
+    // Find the cell under the mouse
+    const target = document.elementFromPoint(e.clientX, e.clientY);
+    const cellElement = target?.closest('[data-row][data-col]');
+    
+    if (cellElement) {
+      const row = parseInt(cellElement.getAttribute('data-row') || '0');
+      const col = parseInt(cellElement.getAttribute('data-col') || '0');
+      
+      // Calculate extension preview based on direction
+      const preview = calculateExtensionPreview(dragStart.row, dragStart.col, dragDirection, row, col);
+      setDragPreview(preview);
+    }
+  };
+  
+  // Calculate which cells would be extended based on drag direction and current mouse position
+  const calculateExtensionPreview = (startRow: number, startCol: number, direction: string, currentRow: number, currentCol: number): Array<{ row: number; col: number }> => {
+    const preview: Array<{ row: number; col: number }> = [];
+    
+    if (direction === 'right') {
+      // Extend horizontally to the right
+      for (let col = startCol + 1; col <= currentCol; col++) {
+        if (col < grid[0].length) {
+          preview.push({ row: startRow, col });
+        }
+      }
+    } else if (direction === 'left') {
+      // Extend horizontally to the left
+      for (let col = startCol - 1; col >= currentCol; col--) {
+        if (col >= 0) {
+          preview.push({ row: startRow, col });
+        }
+      }
+    } else if (direction === 'down') {
+      // Extend vertically down
+      for (let row = startRow + 1; row <= currentRow; row++) {
+        if (row < grid.length) {
+          preview.push({ row, col: startCol });
+        }
+      }
+    } else if (direction === 'up') {
+      // Extend vertically up
+      for (let row = startRow - 1; row >= currentRow; row--) {
+        if (row >= 0) {
+          preview.push({ row, col: startCol });
+        }
+      }
+    }
+    
+    return preview;
+  };
+  
+  // Get all cells that are part of the same clue area (main clue + extensions)
+  const getConnectedClueCells = (row: number, col: number): Array<{ row: number; col: number; type: string }> => {
+    const connected: Array<{ row: number; col: number; type: string }> = [];
+    const cell = grid[row][col];
+    
+    if (cell.type === 'clue') {
+      // Add the main clue cell
+      connected.push({ row, col, type: 'clue' });
+      
+      // Find all extensions that reference this clue
+      for (let r = 0; r < grid.length; r++) {
+        for (let c = 0; c < grid[r].length; c++) {
+          if (grid[r][c].type === 'clue-extension' && 
+              grid[r][c].extendedFrom?.row === row && 
+              grid[r][c].extendedFrom?.col === col) {
+            connected.push({ row: r, col: c, type: 'clue-extension' });
+          }
+        }
+      }
+    } else if (cell.type === 'clue-extension' && cell.extendedFrom) {
+      // Add the main clue cell
+      connected.push({ row: cell.extendedFrom.row, col: cell.extendedFrom.col, type: 'clue' });
+      
+      // Add this extension
+      connected.push({ row, col, type: 'clue-extension' });
+      
+      // Find all other extensions that reference the same clue
+      for (let r = 0; r < grid.length; r++) {
+        for (let c = 0; c < grid[r].length; c++) {
+          if (grid[r][c].type === 'clue-extension' && 
+              grid[r][c].extendedFrom?.row === cell.extendedFrom.row && 
+              grid[r][c].extendedFrom?.col === cell.extendedFrom.col &&
+              !(r === row && c === col)) {
+            connected.push({ row: r, col: c, type: 'clue-extension' });
+          }
+        }
+      }
+    }
+    
+    return connected;
+  };
+  
+  // Merge selected clue cells
+  const mergeSelectedClueCells = () => {
+    if (selectedClueCells.length < 2) return;
+    
+    // Find the main clue cell (one with arrow direction)
+    const mainClue = selectedClueCells.find(({ row, col }) => 
+      grid[row][col].type === 'clue' && grid[row][col].arrowDirection
+    );
+    
+    if (!mainClue) {
+      alert('Please select at least one clue cell with an arrow direction as the main clue.');
+      return;
+    }
+    
+    const newGrid = [...grid];
+    
+    // Convert other selected cells to extensions
+    selectedClueCells.forEach(({ row, col }) => {
+      if (row !== mainClue.row || col !== mainClue.col) {
+        if (newGrid[row][col].type === 'clue' || newGrid[row][col].type === 'clue-extension') {
+          newGrid[row][col] = {
+            type: 'clue-extension',
+            value: '',
+            extendedFrom: { row: mainClue.row, col: mainClue.col }
+          };
+          console.log(`Converted cell (${row}, ${col}) to extension, extendedFrom: (${mainClue.row}, ${mainClue.col})`);
+        }
+      }
+    });
+    
+    console.log('Grid after merge:', newGrid);
+    onGridChange(newGrid);
+    
+    // Recalculate clues
+    const updatedClues = calculateAnswerSequences(newGrid);
+    if (onCluesUpdate) {
+      onCluesUpdate(updatedClues);
+    }
+    
+    // Reset selection
+    setSelectedClueCells([]);
+    setIsMultiSelectMode(false);
+    
+    alert(`Clue cells merged successfully! Created ${selectedClueCells.length - 1} extension(s) from main clue at (${mainClue.row}, ${mainClue.col})`);
+  };
+  
+  // Handle mouse up to complete the extension
+  const handleMouseUp = () => {
+    if (isDragging && dragStart && dragDirection && dragPreview.length > 0) {
+      // Convert preview cells to extension cells
+      const newGrid = [...grid];
+      
+      dragPreview.forEach(({ row, col }) => {
+        if (newGrid[row][col].type === 'letter') {
+          newGrid[row][col] = {
+            type: 'clue-extension',
+            value: '',
+            extendedFrom: { row: dragStart.row, col: dragStart.col }
+          };
+        }
+      });
+      
+      onGridChange(newGrid);
+      
+      // Recalculate clues
+      const updatedClues = calculateAnswerSequences(newGrid);
+      if (onCluesUpdate) {
+        onCluesUpdate(updatedClues);
+      }
+    }
+    
+    // Reset drag state
+    setIsDragging(false);
+    setDragStart(null);
+    setDragDirection(null);
+    setDragPreview([]);
+  };
+  const handleClickOutside = () => {
+    if (contextMenu) {
+      setContextMenu(null);
+    }
+  };
+
+  // Add click outside listener
+  React.useEffect(() => {
+    if (contextMenu) {
+      document.addEventListener('click', handleClickOutside);
+      return () => document.removeEventListener('click', handleClickOutside);
+    }
+  }, [contextMenu]);
+
+  // Start editing clue text
+  const startEditingClue = (clueId: string, currentText: string) => {
+    setEditingClueId(clueId);
+    setEditingClueText(currentText);
+  };
+
+  // Save edited clue text
+  const saveClueText = (clueId: string) => {
+    const newGrid = [...grid];
+    
+    // Find the clue cell and update its text
+    for (let row = 0; row < newGrid.length; row++) {
+      for (let col = 0; col < newGrid[row].length; col++) {
+        const cell = newGrid[row][col];
+        if (cell.type === 'clue' && `clue-${row}-${col}` === clueId) {
+          newGrid[row][col] = {
+            ...cell,
+            value: editingClueText
+          };
+          break;
+        }
+      }
+    }
+    
+    onGridChange(newGrid);
+    
+    // Recalculate clues
+    const updatedClues = calculateAnswerSequences(newGrid);
+    if (onCluesUpdate) {
+      onCluesUpdate(updatedClues);
+    }
+    
+    // Stop editing
+    setEditingClueId(null);
+    setEditingClueText('');
+  };
+
+  // Cancel editing clue text
+  const cancelEditingClue = () => {
+    setEditingClueId(null);
+    setEditingClueText('');
+  };
+
+  return (
+    <div className="grid-editor">
+      <div className="grid-controls">
+        <div className="control-group">
+          <label>Cell Type:</label>
+          <div className="cell-type-buttons">
+            <button 
+              className={`btn btn-sm ${cellType === 'letter' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setCellType('letter')}
+            >
+              Letter
+            </button>
+            <button 
+              className={`btn btn-sm ${cellType === 'clue' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setCellType('clue')}
+            >
+              Clue
+            </button>
+            <button 
+              className={`btn btn-sm ${cellType === 'clue-extension' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setCellType('clue-extension')}
+            >
+              Blank Clue
+            </button>
+          </div>
+        </div>
+        
+        <div className="control-group">
+          <button 
+            className="btn btn-success"
+            onClick={handleSavePuzzle}
+            disabled={!hasValidPuzzle()}
+          >
+            💾 Save Puzzle
+          </button>
+          <button 
+            className="btn btn-info"
+            onClick={handleViewSavedPuzzles}
+            style={{ marginLeft: '10px' }}
+          >
+            📚 View Saved Puzzles
+          </button>
+          <button 
+            className={`btn ${isMultiSelectMode ? 'btn-warning' : 'btn-secondary'}`}
+            onClick={toggleMultiSelectMode}
+            style={{ marginLeft: '10px' }}
+          >
+            {isMultiSelectMode ? '🔗 Multi-Select Active' : '🔗 Multi-Select'}
+          </button>
+        </div>
+
+        {cellType === 'clue' && (
+          <div className="control-group">
+            <label>Arrow Direction:</label>
+            <div className="arrow-direction-buttons">
+              <button 
+                className={`btn btn-sm ${arrowDirection === 'up' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setArrowDirection('up')}
+              >
+                ↗ Up (H)
+              </button>
+              <button 
+                className={`btn btn-sm ${arrowDirection === 'down' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setArrowDirection('down')}
+              >
+                ↘ Down (H)
+              </button>
+              <button 
+                className={`btn btn-sm ${arrowDirection === 'left' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setArrowDirection('left')}
+              >
+                ↙ Left (V)
+              </button>
+              <button 
+                className={`btn btn-sm ${arrowDirection === 'right' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setArrowDirection('right')}
+              >
+                → Right (H)
+              </button>
+              <button 
+                className={`btn btn-sm ${arrowDirection === 'up-right' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setArrowDirection('up-right')}
+              >
+                ↑→ Up+Right (H)
+              </button>
+              <button 
+                className={`btn btn-sm ${arrowDirection === 'down-right' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setArrowDirection('down-right')}
+              >
+                ↓→ Down+Right (H)
+              </button>
+              <button 
+                className={`btn btn-sm ${arrowDirection === 'right-down' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setArrowDirection('right-down')}
+              >
+                →↓ Right+Down (V)
+              </button>
+              <button 
+                className={`btn btn-sm ${arrowDirection === 'left-down' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setArrowDirection('left-down')}
+              >
+                ←↓ Left+Down (V)
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="control-group">
+          <button className="btn btn-secondary" onClick={clearGrid}>
+            Clear Grid
+          </button>
+          <button className="btn btn-secondary" onClick={fillGridRandomly}>
+            Fill Random
+          </button>
+          <button className="btn btn-secondary" onClick={removeAllClueCells}>
+            Remove All Clues
+          </button>
+        </div>
+
+        <div className="grid-info">
+          Grid: {grid.length} × {grid[0].length}
+        </div>
+      </div>
+
+      <div className="grid-container">
+        <svg className="arrow-overlay" style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 10 }}>
+          {grid.map((row, rowIndex) => 
+            row.map((cell, colIndex) => {
+              if (cell.type === 'clue' && cell.arrowDirection) {
+                const arrowPath = getArrowPath(rowIndex, colIndex, cell.arrowDirection);
+                if (arrowPath) {
+                  const { startX, startY, endX, endY } = arrowPath;
+                  const isHorizontal = ['right', 'up', 'down', 'up-right', 'down-right'].includes(cell.arrowDirection);
+                  
+                  return (
+                    <g key={`arrow-${rowIndex}-${colIndex}`}>
+                      {arrowPath.hasIntermediate ? (
+                        // Bent diagonal arrows for compound directions
+                        <>
+                          {cell.arrowDirection === 'up-right' && (
+                            // Up+Right: Go up first, then right
+                            <>
+                              <line
+                                x1={startX}
+                                y1={startY}
+                                x2={startX}
+                                y2={arrowPath.intermediateY}
+                                stroke="#333"
+                                strokeWidth="1"
+                              />
+                              <line
+                                x1={startX}
+                                y1={arrowPath.intermediateY}
+                                x2={endX}
+                                y2={endY}
+                                stroke="#333"
+                                strokeWidth="1"
+                                markerEnd="url(#arrowhead)"
+                              />
+                            </>
+                          )}
+                          {cell.arrowDirection === 'down-right' && (
+                            // Down+Right: Go down first, then right
+                            <>
+                              <line
+                                x1={startX}
+                                y1={startY}
+                                x2={startX}
+                                y2={arrowPath.intermediateY}
+                                stroke="#333"
+                                strokeWidth="1"
+                              />
+                              <line
+                                x1={startX}
+                                y1={arrowPath.intermediateY}
+                                x2={endX}
+                                y2={endY}
+                                stroke="#333"
+                                strokeWidth="1"
+                                markerEnd="url(#arrowhead)"
+                              />
+                            </>
+                          )}
+                          {cell.arrowDirection === 'right-down' && (
+                            // Right+Down: Go right first, then down
+                            <>
+                              <line
+                                x1={startX}
+                                y1={startY}
+                                x2={arrowPath.intermediateX}
+                                y2={startY}
+                                stroke="#333"
+                                strokeWidth="1"
+                              />
+                              <line
+                                x1={arrowPath.intermediateX}
+                                y1={startY}
+                                x2={endX}
+                                y2={endY}
+                                stroke="#333"
+                                strokeWidth="1"
+                                markerEnd="url(#arrowhead)"
+                              />
+                            </>
+                          )}
+                          {cell.arrowDirection === 'left-down' && (
+                            // Left+Down: Go left first, then down
+                            <>
+                              <line
+                                x1={startX}
+                                y1={startY}
+                                x2={arrowPath.intermediateX}
+                                y2={startY}
+                                stroke="#333"
+                                strokeWidth="1"
+                              />
+                              <line
+                                x1={arrowPath.intermediateX}
+                                y1={startY}
+                                x2={endX}
+                                y2={endY}
+                                stroke="#333"
+                                strokeWidth="1"
+                                markerEnd="url(#arrowhead)"
+                              />
+                            </>
+                          )}
+                        </>
+                      ) : (
+                        // Straight arrows for simple directions
+                        <line
+                          x1={startX}
+                          y1={startY}
+                          x2={endX}
+                          y2={endY}
+                          stroke="#333"
+                          strokeWidth="1"
+                          markerEnd="url(#arrowhead)"
+                        />
+                      )}
+                    </g>
+                  );
+                }
+              }
+              return null;
+            })
+          )}
+                      <defs>
+              <marker
+                id="arrowhead"
+                markerWidth="8"
+                markerHeight="5"
+                refX="7"
+                refY="2.5"
+                orient="auto"
+              >
+                <polygon points="0 0, 8 2.5, 0 5" fill="#333" />
+              </marker>
+            </defs>
+        </svg>
+        
+
+        
+        <div className="grid">
+          {grid.map((row, rowIndex) => (
+            <div key={rowIndex} className="grid-row">
+              {row.map((cell, colIndex) => (
+                <div
+                  key={`${rowIndex}-${colIndex}`}
+                  className={`grid-cell ${cell.type} ${selectedCell?.row === rowIndex && selectedCell?.col === colIndex ? 'selected' : ''} ${isAnswerCell(rowIndex, colIndex) ? 'answer-cell' : ''} ${cell.type === 'clue' && getConnectedClueCells(rowIndex, colIndex).some(c => c.type === 'clue-extension') ? 'has-extensions' : ''} ${selectedClueCells.some(selected => selected.row === rowIndex && selected.col === colIndex) ? 'multi-selected' : ''}`}
+                  onClick={() => handleCellClick(rowIndex, colIndex)}
+                  onContextMenu={(e) => handleCellRightClick(e, rowIndex, colIndex)}
+                  data-row={rowIndex}
+                  data-col={colIndex}
+                >
+                  {cell.type === 'letter' ? (
+                    <input
+                      type="text"
+                      maxLength={1}
+                      value={cell.value}
+                      onChange={(e) => handleCellInput(rowIndex, colIndex, e.target.value)}
+                      onKeyDown={(e) => handleCellKeyDown(rowIndex, colIndex, e)}
+                      className="cell-input"
+                      placeholder=""
+                    />
+                  ) : cell.type === 'clue' ? (
+                    <div className="clue-cell">
+                      <input
+                        type="text"
+                        value={cell.value}
+                        onChange={(e) => handleCellInput(rowIndex, colIndex, e.target.value)}
+                        onKeyDown={(e) => handleCellKeyDown(rowIndex, colIndex, e)}
+                        placeholder="Clue"
+                        className="clue-input"
+                        maxLength={20}
+                      />
+                      <div className={`arrow arrow-${cell.arrowDirection}`}>
+                        {getArrowSymbol(cell.arrowDirection)}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="clue-extension-cell">
+                      {/* Extension cells are blank - no input, just visual */}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Answer Sequences Display */}
+      <div className="answer-sequences">
+        <h4>Answer Sequences</h4>
+        <div className="sequences-list">
+                        {calculateAnswerSequences(grid).map((clue, index) => (
+                <div key={clue.id} className="sequence-item">
+                  <div className="sequence-info">
+                    <span className="sequence-number">{index + 1}</span>
+                    <span className="sequence-direction">{clue.direction}</span>
+                    <span className="sequence-answer">{clue.answer || '(empty)'}</span>
+                  </div>
+                  <div className="sequence-clue">
+                    <strong>Clue:</strong> 
+                    {editingClueId === clue.id ? (
+                      <div className="clue-edit-container">
+                        <input
+                          type="text"
+                          value={editingClueText}
+                          onChange={(e) => setEditingClueText(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              saveClueText(clue.id);
+                            } else if (e.key === 'Escape') {
+                              cancelEditingClue();
+                            }
+                          }}
+                          className="clue-edit-input"
+                          placeholder="Enter clue text..."
+                          autoFocus
+                        />
+                        <div className="clue-edit-buttons">
+                          <button 
+                            className="btn btn-sm btn-primary"
+                            onClick={() => saveClueText(clue.id)}
+                          >
+                            ✓
+                          </button>
+                          <button 
+                            className="btn btn-sm btn-secondary"
+                            onClick={cancelEditingClue}
+                          >
+                            ✗
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <span 
+                        className="clue-text-display"
+                        onClick={() => startEditingClue(clue.id, clue.text || '')}
+                        title="Click to edit clue text"
+                      >
+                        {clue.text || '(no clue text)'}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+          {calculateAnswerSequences(grid).length === 0 && (
+            <div className="no-sequences">
+              Place clue cells to see answer sequences
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="grid-tips">
+        <h4>Grid Editor Tips:</h4>
+        <ul>
+          <li><strong>Letter Cells:</strong> Type letters for puzzle answers</li>
+          <li><strong>Clue Cells:</strong> Place clues with arrows pointing to answers</li>
+          <li>Select cell type (Letter/Clue) before clicking on grid</li>
+          <li>Choose arrow direction for clue cells</li>
+          <li>Use arrow keys to navigate between cells</li>
+          <li>Use Backspace/Delete to clear cells</li>
+          <li>Create symmetrical patterns for better puzzles</li>
+          <li><strong>Remove Clue Cells:</strong> Right-click on clue cells to remove them, or use Backspace/Delete with confirmation</li>
+          <li><strong>Auto-Advance:</strong> After placing a clue cell, automatically switches to letter mode, focuses on first answer cell, and advances to next cell when typing</li>
+          <li><strong>Edit Clues:</strong> Click on clue text in Answer Sequences to edit it inline</li>
+          <li><strong>Arrow Directions:</strong> Words only run EAST (right) or SOUTH (down) from clue cells</li>
+          <li><strong>Clue Extensions:</strong> Use Multi-Select mode to merge clue cells into extended areas</li>
+          <li><strong>Multi-Select Workflow:</strong> 1) Click "Multi-Select" button, 2) Click clue cells to select them, 3) Click "Merge Selected Cells" to create extensions</li>
+        </ul>
+      </div>
+
+      {/* Context Menu */}
+      {contextMenu && (
+        <div 
+          className="context-menu"
+          style={{
+            position: 'fixed',
+            top: contextMenu.y,
+            left: contextMenu.x,
+            zIndex: 1000
+          }}
+        >
+          <button 
+            className="context-menu-item"
+            onClick={() => handleContextMenuAction('remove')}
+          >
+            🗑️ Remove {grid[contextMenu.row][contextMenu.col].type === 'clue' ? 'Clue Cell' : 'Clue Extension'}
+          </button>
+          <button 
+            className="context-menu-item"
+            onClick={() => setContextMenu(null)}
+          >
+            ❌ Cancel
+          </button>
+        </div>
+      )}
+
+      {/* Save Puzzle Modal */}
+      {showSaveModal && (
+        <div className="modal-overlay" onClick={() => setShowSaveModal(false)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+            <h3>Save Arroword Puzzle</h3>
+            
+            <div className="form-group">
+              <label htmlFor="puzzle-title">Puzzle Title:</label>
+              <input
+                id="puzzle-title"
+                type="text"
+                value={puzzleTitle}
+                onChange={(e) => setPuzzleTitle(e.target.value)}
+                placeholder="Enter puzzle title..."
+                className="form-control"
+              />
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="puzzle-description">Description (optional):</label>
+              <textarea
+                id="puzzle-description"
+                value={puzzleDescription}
+                onChange={(e) => setPuzzleDescription(e.target.value)}
+                placeholder="Enter puzzle description..."
+                className="form-control"
+                rows={3}
+              />
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="puzzle-difficulty">Difficulty:</label>
+              <select
+                id="puzzle-difficulty"
+                value={puzzleDifficulty}
+                onChange={(e) => setPuzzleDifficulty(e.target.value as 'easy' | 'medium' | 'hard')}
+                className="form-control"
+              >
+                <option value="easy">Easy</option>
+                <option value="medium">Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </div>
+
+            <div className="modal-actions">
+              <button 
+                className="btn btn-secondary" 
+                onClick={() => setShowSaveModal(false)}
+              >
+                Cancel
+              </button>
+              <button 
+                className="btn btn-success" 
+                onClick={savePuzzleToBackend}
+                disabled={!puzzleTitle.trim()}
+              >
+                Save Puzzle
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Saved Puzzles Modal */}
+      {showSavedPuzzlesModal && (
+        <div className="modal-overlay" onClick={() => setShowSavedPuzzlesModal(false)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+            <h3>Saved Puzzles</h3>
+            <div className="saved-puzzles-list">
+              {savedPuzzles.length === 0 ? (
+                <p>No puzzles saved yet.</p>
+              ) : (
+                savedPuzzles.map((puzzle) => (
+                  <div key={puzzle.id} className="saved-puzzle-item">
+                    <div className="puzzle-info">
+                      <h4>{puzzle.title}</h4>
+                      <p><strong>Description:</strong> {puzzle.description || 'No description'}</p>
+                      <p><strong>Difficulty:</strong> {puzzle.difficulty}</p>
+                      <p><strong>Grid Size:</strong> {puzzle.grid_width} × {puzzle.grid_height}</p>
+                      <p><strong>Created:</strong> {new Date(puzzle.created_at).toLocaleDateString()}</p>
+                      <div style={{ marginTop: '10px', display: 'flex', gap: '8px' }}>
+                        <button 
+                          className="btn btn-primary btn-sm"
+                          onClick={() => handleLoadPuzzle(puzzle.id)}
+                        >
+                          📂 Load Puzzle
+                        </button>
+                        <button 
+                          className="btn btn-danger btn-sm"
+                          onClick={() => handleDeletePuzzle(puzzle.id, puzzle.title)}
+                        >
+                          🗑️ Delete
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="modal-actions">
+              <button className="btn btn-secondary" onClick={() => setShowSavedPuzzlesModal(false)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      
+      {/* Multi-Select Controls */}
+      {isMultiSelectMode && (
+        <div className="multi-select-controls">
+          <div className="multi-select-info">
+            <strong>Multi-Select Mode:</strong> Click on clue cells to select them for merging
+          </div>
+          <div className="multi-select-actions">
+            <button 
+              className="btn btn-primary"
+              onClick={mergeSelectedClueCells}
+              disabled={selectedClueCells.length < 2}
+            >
+              🔗 Merge Selected Cells ({selectedClueCells.length})
+            </button>
+            <button 
+              className="btn btn-secondary"
+              onClick={() => {
+                setIsMultiSelectMode(false);
+                setSelectedClueCells([]);
+              }}
+            >
+              ✗ Cancel
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default GridEditor;

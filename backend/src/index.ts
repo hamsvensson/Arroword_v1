@@ -27,10 +27,28 @@ const PORT = process.env.PORT || 3001;
 // Middleware
 app.use(helmet());
 app.use(cors({
-  origin: ['http://localhost:3000', 'http://127.0.0.1:3000'],
+  origin: ['http://localhost:3000', 'http://localhost:3002', 'http://127.0.0.1:3000', 'http://127.0.0.1:3002'],
   credentials: true
 }));
 app.use(morgan('combined'));
+
+// Custom request logger for debugging
+app.use((req, res, next) => {
+  console.log(`\n🌐 === INCOMING REQUEST ===`);
+  console.log(`📥 Method: ${req.method}`);
+  console.log(`📥 URL: ${req.url}`);
+  console.log(`📥 Headers:`, req.headers);
+  console.log(`📥 Query:`, req.query);
+  console.log(`🌐 === END REQUEST ===\n`);
+  next();
+});
+
+// Add a simple test endpoint
+app.get('/test', (req, res) => {
+  console.log('🧪 TEST ENDPOINT HIT!');
+  res.json({ message: 'Backend is working!', timestamp: new Date().toISOString() });
+});
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -55,18 +73,16 @@ app.use(notFound);
 app.use(errorHandler);
 
 // Start server
-app.listen(PORT, async () => {
+app.listen(PORT, () => {
   console.log(`🚀 Arroword API server running on port ${PORT}`);
   console.log(`📱 Environment: ${process.env.NODE_ENV || 'development'}`);
   console.log(`🔗 Health check: http://localhost:${PORT}/health`);
   
-  // Initialize database connection
-  try {
-    await initializeDatabase();
-  } catch (error) {
+  // Initialize database connection asynchronously (non-blocking)
+  initializeDatabase().catch((error) => {
     console.error('Failed to initialize database:', error);
-    process.exit(1);
-  }
+    console.log('Server will continue running but database features may not work');
+  });
 });
 
 export default app;

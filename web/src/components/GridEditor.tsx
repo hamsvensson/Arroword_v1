@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import './GridEditor.css';
 
 interface GridCell {
@@ -52,7 +52,490 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
   const [selectedClueCells, setSelectedClueCells] = useState<Array<{ row: number; col: number }>>([]);
   const [isMultiSelectMode, setIsMultiSelectMode] = useState<boolean>(false);
 
-  const handleCellClick = (row: number, col: number) => {
+  // Word suggestion state
+  const [showSuggestions, setShowSuggestions] = useState<boolean>(false);
+  const [suggestions, setSuggestions] = useState<Array<{
+    word: string;
+    length: number;
+    category: string;
+    difficulty: string;
+    frequency_score: number;
+  }>>([]);
+  const [suggestionPosition, setSuggestionPosition] = useState<{ row: number; col: number } | null>(null);
+  const [currentPattern, setCurrentPattern] = useState<string>('');
+  const [isLoadingSuggestions, setIsLoadingSuggestions] = useState<boolean>(false);
+
+  // Word validation state
+  const [wordValidation, setWordValidation] = useState<Map<string, {
+    valid: boolean;
+    word: string;
+    wordData?: any;
+    reason: string;
+  }>>(new Map());
+  const [isValidating, setIsValidating] = useState<boolean>(false);
+
+  // Trigger validation when grid changes
+  useEffect(() => {
+    validateAllWords(grid);
+  }, [grid]);
+
+  // Detect word pattern for suggestions
+  const detectWordPattern = (startRow: number, startCol: number, direction: 'horizontal' | 'vertical', currentGrid: GridCell[][]) => {
+    const pattern: string[] = [];
+    const positions: Array<{ row: number; col: number }> = [];
+    
+    // Add safety checks
+    if (!currentGrid || !Array.isArray(currentGrid) || currentGrid.length === 0) {
+      console.warn('Invalid grid provided to detectWordPattern');
+      return {
+        pattern: '',
+        positions: [],
+        hasEmptyCells: false
+      };
+    }
+    
+    if (startRow < 0 || startRow >= currentGrid.length || startCol < 0 || startCol >= currentGrid[0].length) {
+      console.warn('Invalid position provided to detectWordPattern', { startRow, startCol, gridSize: { rows: currentGrid.length, cols: currentGrid[0].length } });
+      return {
+        pattern: '',
+        positions: [],
+        hasEmptyCells: false
+      };
+    }
+    
+    if (direction === 'horizontal') {
+      // Find the start of the word (go left until we hit a boundary or non-letter cell)
+      let currentCol = startCol;
+      while (currentCol > 0 && currentGrid[startRow] && currentGrid[startRow][currentCol - 1] && currentGrid[startRow][currentCol - 1].type === 'letter') {
+        currentCol--;
+      }
+      
+      // Build pattern going right
+      while (currentCol < currentGrid[startRow].length && currentGrid[startRow] && currentGrid[startRow][currentCol] && currentGrid[startRow][currentCol].type === 'letter') {
+        const cell = currentGrid[startRow][currentCol];
+        pattern.push(cell.value || '?');
+        positions.push({ row: startRow, col: currentCol });
+        currentCol++;
+      }
+    } else {
+      // Find the start of the word (go up until we hit a boundary or non-letter cell)
+      let currentRow = startRow;
+      while (currentRow > 0 && currentGrid[currentRow - 1] && currentGrid[currentRow - 1][startCol] && currentGrid[currentRow - 1][startCol].type === 'letter') {
+        currentRow--;
+      }
+      
+      // Build pattern going down
+      while (currentRow < currentGrid.length && currentGrid[currentRow] && currentGrid[currentRow][startCol] && currentGrid[currentRow][startCol].type === 'letter') {
+        const cell = currentGrid[currentRow][startCol];
+        pattern.push(cell.value || '?');
+        positions.push({ row: currentRow, col: startCol });
+        currentRow++;
+      }
+    }
+    
+    return {
+      pattern: pattern.join(''),
+      positions,
+      hasEmptyCells: pattern.includes('?')
+    };
+  };
+
+  // Validate a single word
+  const validateWord = async (word: string): Promise<{
+    valid: boolean;
+    word: string;
+    wordData?: any;
+    reason: string;
+  }> => {
+    console.log('\n✅ === VALIDATING WORD ===');
+    console.log('🔤 Word to validate:', word);
+    
+    if (!word || word.length < 2) {
+      console.log('❌ Word too short or empty');
+      return {
+        valid: false,
+        word: word,
+        reason: 'Word too short (minimum 2 characters)'
+      };
+    }
+    
+    const url = `http://localhost:3001/api/words/validate?word=${encodeURIComponent(word)}`;
+    console.log('🌐 API URL:', url);
+    
+    try {
+      const response = await fetch(url);
+      
+      if (response.ok) {
+        const data = await response.json();
+        console.log('✅ Validation response:', data);
+        return data;
+      } else {
+        console.error('❌ Validation response not OK:', response.status);
+        return {
+          valid: false,
+          word: word,
+          reason: 'Validation failed'
+        };
+      }
+    } catch (error) {
+      console.error('❌ Validation error:', error);
+      return {
+        valid: false,
+        word: word,
+        reason: 'Validation error'
+      };
+    }
+  };
+
+  // Find all continuous letter sequences in the grid
+  const findAllWordSequences = (currentGrid: GridCell[][]) => {
+    console.log('\n🔍 === FINDING ALL WORD SEQUENCES ===');
+    const sequences: Array<{
+      word: string;
+      positions: Array<{ row: number; col: number }>;
+      direction: 'horizontal' | 'vertical';
+    }> = [];
+    
+    // Find horizontal sequences
+    for (let row = 0; row < currentGrid.length; row++) {
+      let currentSequence: Array<{ row: number; col: number }> = [];
+      let currentWord = '';
+      
+      for (let col = 0; col < currentGrid[row].length; col++) {
+        const cell = currentGrid[row][col];
+        
+        if (cell.type === 'letter' && cell.value) {
+          currentSequence.push({ row, col });
+          currentWord += cell.value;
+        } else {
+          // End of sequence
+          if (currentSequence.length >= 2) {
+            sequences.push({
+              word: currentWord,
+              positions: [...currentSequence],
+              direction: 'horizontal'
+            });
+          }
+          currentSequence = [];
+          currentWord = '';
+        }
+      }
+      
+      // Check if we ended with a sequence
+      if (currentSequence.length >= 2) {
+        sequences.push({
+          word: currentWord,
+          positions: [...currentSequence],
+          direction: 'horizontal'
+        });
+      }
+    }
+    
+    // Find vertical sequences
+    for (let col = 0; col < currentGrid[0].length; col++) {
+      let currentSequence: Array<{ row: number; col: number }> = [];
+      let currentWord = '';
+      
+      for (let row = 0; row < currentGrid.length; row++) {
+        const cell = currentGrid[row][col];
+        
+        if (cell.type === 'letter' && cell.value) {
+          currentSequence.push({ row, col });
+          currentWord += cell.value;
+        } else {
+          // End of sequence
+          if (currentSequence.length >= 2) {
+            sequences.push({
+              word: currentWord,
+              positions: [...currentSequence],
+              direction: 'vertical'
+            });
+          }
+          currentSequence = [];
+          currentWord = '';
+        }
+      }
+      
+      // Check if we ended with a sequence
+      if (currentSequence.length >= 2) {
+        sequences.push({
+          word: currentWord,
+          positions: [...currentSequence],
+          direction: 'vertical'
+        });
+      }
+    }
+    
+    console.log('📝 Found sequences:', sequences);
+    console.log('🔍 === END FINDING ALL WORD SEQUENCES ===\n');
+    return sequences;
+  };
+
+  // Validate all words in the grid
+  const validateAllWords = async (currentGrid: GridCell[][]) => {
+    console.log('\n✅ === VALIDATING ALL WORDS ===');
+    setIsValidating(true);
+    
+    try {
+      const sequences = findAllWordSequences(currentGrid);
+      const validationMap = new Map<string, {
+        valid: boolean;
+        word: string;
+        wordData?: any;
+        reason: string;
+      }>();
+      
+      // Validate each sequence
+      for (const sequence of sequences) {
+        const validation = await validateWord(sequence.word);
+        validationMap.set(sequence.word, validation);
+        
+        // Also store validation by position for easy lookup
+        for (const pos of sequence.positions) {
+          const key = `${pos.row}-${pos.col}`;
+          validationMap.set(key, validation);
+        }
+      }
+      
+      console.log('📝 Validation results:', validationMap);
+      setWordValidation(validationMap);
+      
+    } catch (error) {
+      console.error('❌ Error validating words:', error);
+    } finally {
+      setIsValidating(false);
+      console.log('✅ === END VALIDATING ALL WORDS ===\n');
+    }
+  };
+
+  // Get validation status for a specific cell
+  const getCellValidationStatus = (row: number, col: number) => {
+    const key = `${row}-${col}`;
+    return wordValidation.get(key);
+  };
+
+  // Fetch word suggestions from API
+  const fetchWordSuggestions = async (pattern: string) => {
+    console.log('\n🌐 === FRONTEND: FETCHING WORD SUGGESTIONS ===');
+    console.log('🔤 Pattern to fetch:', pattern);
+    console.log('📏 Pattern length:', pattern.length);
+    
+    if (!pattern || pattern.length < 2) {
+      console.log('❌ Pattern too short or empty, aborting');
+      return;
+    }
+    
+    console.log('⏳ Setting loading state to true');
+    setIsLoadingSuggestions(true);
+    
+    const url = `http://localhost:3001/api/words/suggestions?pattern=${encodeURIComponent(pattern)}&limit=10`;
+    console.log('🌐 API URL:', url);
+    
+    try {
+      console.log('📡 Making fetch request...');
+      const response = await fetch(url);
+      
+      console.log('📡 Response received:');
+      console.log('  - Status:', response.status);
+      console.log('  - Status Text:', response.statusText);
+      console.log('  - OK:', response.ok);
+      console.log('  - Headers:', Object.fromEntries(response.headers.entries()));
+      
+      if (response.ok) {
+        console.log('✅ Response OK, parsing JSON...');
+        const data = await response.json();
+        console.log('📊 Parsed response data:', data);
+        console.log('📝 Suggestions array:', data.suggestions);
+        console.log('📊 Number of suggestions:', data.suggestions?.length || 0);
+        
+        setSuggestions(data.suggestions || []);
+        console.log('✅ Suggestions state updated');
+      } else {
+        console.error('❌ Response not OK:', response.status, response.statusText);
+        const errorText = await response.text();
+        console.error('❌ Error response body:', errorText);
+        setSuggestions([]);
+      }
+    } catch (error) {
+      console.error('❌ Fetch error:', error);
+      console.error('❌ Error details:', {
+        name: error instanceof Error ? error.name : 'Unknown',
+        message: error instanceof Error ? error.message : 'Unknown error',
+        stack: error instanceof Error ? error.stack : 'No stack trace'
+      });
+      setSuggestions([]);
+    } finally {
+      console.log('⏳ Setting loading state to false');
+      setIsLoadingSuggestions(false);
+      console.log('🌐 === END FRONTEND: FETCHING WORD SUGGESTIONS ===\n');
+    }
+  };
+
+  // Find suggestions for a specific clue
+  const findSuggestionsForClue = (clue: any, currentGrid: GridCell[][]) => {
+    console.log('\n🎯 === FINDING SUGGESTIONS FOR CLUE ===');
+    console.log('📋 Clue details:', clue);
+    console.log('📋 Clue answerCells:', clue.answerCells);
+    console.log('📋 Clue answerCells length:', clue.answerCells?.length);
+    
+    if (!clue || !clue.answerCells || !Array.isArray(clue.answerCells)) {
+      console.log('❌ Invalid clue object or no answer cells');
+      return;
+    }
+    
+    // Build pattern from answer cells
+    const pattern = clue.answerCells.map((cell: any, index: number) => {
+      if (!cell || typeof cell.row !== 'number' || typeof cell.col !== 'number') {
+        console.log(`❌ Invalid cell at index ${index}:`, cell);
+        return '?';
+      }
+      const gridCell = currentGrid[cell.row][cell.col];
+      const value = gridCell ? (gridCell.value || '?') : '?';
+      console.log(`🔤 Cell ${index}: row=${cell.row}, col=${cell.col}, value="${value}"`);
+      return value;
+    }).join('');
+    
+    console.log('🔤 Final pattern from answer cells:', pattern);
+    console.log('📏 Pattern length:', pattern.length);
+    
+    if (pattern.length >= 2) {
+      console.log('✅ Valid pattern found, fetching suggestions...');
+      setCurrentPattern(pattern);
+      setSuggestionPosition({
+        row: clue.clueCell ? clue.clueCell.row : 0,
+        col: clue.clueCell ? clue.clueCell.col : 0
+      });
+      setShowSuggestions(true);
+      fetchWordSuggestions(pattern);
+    } else {
+      console.log('❌ Pattern too short, no suggestions');
+      setSuggestions([]);
+      setShowSuggestions(false);
+    }
+    
+    console.log('🎯 === END FINDING SUGGESTIONS FOR CLUE ===\n');
+  };
+
+  // Update suggestions for a cell (used for auto-suggestions)
+  const updateSuggestionsForCell = (row: number, col: number, currentGrid: GridCell[][]) => {
+    const cell = currentGrid[row][col];
+    if (cell.type !== 'letter') return;
+    
+    console.log('updateSuggestionsForCell called for:', row, col, 'cell type:', cell.type, 'value:', cell.value);
+    
+    // Check both horizontal and vertical patterns
+    const horizontalPattern = detectWordPattern(row, col, 'horizontal', currentGrid);
+    const verticalPattern = detectWordPattern(row, col, 'vertical', currentGrid);
+    
+    // Choose the best pattern - prefer patterns with empty cells, otherwise choose the longer one
+    const bestPattern = (() => {
+      if (horizontalPattern.hasEmptyCells && verticalPattern.hasEmptyCells) {
+        return horizontalPattern.positions.length > verticalPattern.positions.length ? horizontalPattern : verticalPattern;
+      } else if (horizontalPattern.hasEmptyCells) {
+        return horizontalPattern;
+      } else if (verticalPattern.hasEmptyCells) {
+        return verticalPattern;
+      } else {
+        return horizontalPattern.positions.length > verticalPattern.positions.length ? horizontalPattern : verticalPattern;
+      }
+    })();
+    
+    console.log('Pattern detection results:', {
+      horizontal: horizontalPattern,
+      vertical: verticalPattern,
+      best: bestPattern
+    });
+    
+    if (bestPattern.pattern.length >= 2) {
+      console.log('Fetching suggestions for pattern:', bestPattern.pattern);
+      setCurrentPattern(bestPattern.pattern);
+      setSuggestionPosition({
+        row,
+        col
+      });
+      setShowSuggestions(true);
+      fetchWordSuggestions(bestPattern.pattern);
+    } else {
+      console.log('No valid pattern found, clearing suggestions');
+      // Clear suggestions if no valid pattern
+      setSuggestions([]);
+      setShowSuggestions(false);
+      setSuggestionPosition(null);
+    }
+  };
+
+  // Show suggestions for a cell (used for manual right-click)
+  const showSuggestionsForCell = (row: number, col: number, event: React.MouseEvent) => {
+    updateSuggestionsForCell(row, col, grid);
+  };
+
+  // Apply a suggested word to the grid
+  const applySuggestedWord = (suggestedWord: string) => {
+    console.log('\n🎯 === APPLYING SUGGESTED WORD ===');
+    console.log('📝 Suggested word:', suggestedWord);
+    console.log('📍 Suggestion position:', suggestionPosition);
+    console.log('🔤 Current pattern:', currentPattern);
+    
+    if (!suggestionPosition) {
+      console.log('❌ No suggestion position available');
+      return;
+    }
+    
+    const { row, col } = suggestionPosition;
+    console.log('🎯 Position:', { row, col });
+    
+    const horizontalPattern = detectWordPattern(row, col, 'horizontal', grid);
+    const verticalPattern = detectWordPattern(row, col, 'vertical', grid);
+    
+    console.log('🔍 Patterns detected:', {
+      horizontal: horizontalPattern,
+      vertical: verticalPattern
+    });
+    
+    // Choose the pattern that matches our current pattern
+    const bestPattern = horizontalPattern.pattern === currentPattern ? horizontalPattern : verticalPattern;
+    console.log('✅ Best pattern selected:', bestPattern);
+    
+    if (bestPattern.positions.length === suggestedWord.length) {
+      console.log('✅ Pattern length matches word length, applying...');
+      const newGrid = [...grid];
+      
+      // Apply the word to the grid
+      suggestedWord.split('').forEach((letter, index) => {
+        const pos = bestPattern.positions[index];
+        if (pos && newGrid[pos.row] && newGrid[pos.row][pos.col] && newGrid[pos.row][pos.col].type === 'letter') {
+          console.log(`📝 Setting ${pos.row},${pos.col} to "${letter}"`);
+          newGrid[pos.row][pos.col] = {
+            ...newGrid[pos.row][pos.col],
+            value: letter.toUpperCase()
+          };
+        }
+      });
+      
+      onGridChange(newGrid);
+      
+      // Recalculate clues
+      const updatedClues = calculateAnswerSequences(newGrid);
+      if (onCluesUpdate) {
+        onCluesUpdate(updatedClues);
+      }
+      
+      console.log('✅ Word applied successfully');
+    } else {
+      console.log('❌ Pattern length does not match word length', {
+        patternLength: bestPattern.positions.length,
+        wordLength: suggestedWord.length
+      });
+    }
+    
+    // Close suggestions
+    setShowSuggestions(false);
+    setSuggestions([]);
+    setSuggestionPosition(null);
+    console.log('🎯 === END APPLYING SUGGESTED WORD ===\n');
+  };
+
+  const handleCellClick = (row: number, col: number, event?: React.MouseEvent) => {
     // Handle multi-select mode
     if (isMultiSelectMode) {
       handleCellSelection(row, col);
@@ -60,6 +543,18 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     }
     
     setSelectedCell({ row, col });
+    
+    // Show suggestions on right-click or Ctrl+click
+    if (event && (event.button === 2 || event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      showSuggestionsForCell(row, col, event);
+      return;
+    }
+    
+    // Auto-update suggestions when clicking on letter cells
+    if (grid[row][col].type === 'letter') {
+      updateSuggestionsForCell(row, col, grid);
+    }
     
     // If clicking in clue mode, convert the cell to a clue cell
     if (cellType === 'clue' && grid[row][col].type !== 'clue') {
@@ -75,6 +570,24 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
       const updatedClues = calculateAnswerSequences(newGrid);
       if (onCluesUpdate) {
         onCluesUpdate(updatedClues);
+      }
+      
+      // Trigger word validation
+      validateAllWords(newGrid);
+      
+      // Find word suggestions for this clue
+      const clue = updatedClues.find(clue => {
+        console.log('🔍 Checking clue:', clue);
+        return clue.clueCellRow === row && clue.clueCellCol === col;
+      });
+      
+      console.log('🎯 Found clue:', clue);
+      
+      if (clue && clue.answerCells && clue.answerCells.length > 0) {
+        console.log('🎯 Clue cell placed, finding suggestions for:', clue);
+        findSuggestionsForClue(clue, newGrid);
+      } else {
+        console.log('❌ No valid clue found or no answer cells');
       }
       
       // Automatically switch back to letter mode after placing clue cell
@@ -115,6 +628,9 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
         value: value.toUpperCase()
       };
       
+      // Trigger word validation
+      validateAllWords(newGrid);
+      
       // Auto-advance to next cell if this cell is part of an answer sequence
       const clues = calculateAnswerSequences(newGrid);
       const currentClue = clues.find(clue => 
@@ -153,6 +669,11 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     const updatedClues = calculateAnswerSequences(newGrid);
     if (onCluesUpdate) {
       onCluesUpdate(updatedClues);
+    }
+    
+    // Auto-update suggestions when typing in letter cells
+    if (cellType === 'letter') {
+      updateSuggestionsForCell(row, col, newGrid);
     }
   };
 
@@ -288,6 +809,7 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
                 answer += grid[startRow][currentCol].value || '';
                 currentCol += 1; // Always go right (EAST)
               }
+              console.log(`🔍 Horizontal word detection: startCol=${startCol}, endCol=${currentCol-1}, answerCells=${answerCells.length}, answer="${answer}"`);
             }
           } else if (cell.arrowDirection === 'left' || cell.arrowDirection === 'right-down' || cell.arrowDirection === 'left-down') {
             direction = 'down';
@@ -311,6 +833,7 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
                 answer += grid[currentRow][startCol].value || '';
                 currentRow += 1; // Always go down (SOUTH)
               }
+              console.log(`🔍 Vertical word detection: startRow=${startRow}, endRow=${currentRow-1}, answerCells=${answerCells.length}, answer="${answer}"`);
             }
           }
 
@@ -1088,6 +1611,13 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
           <button className="btn btn-secondary" onClick={removeAllClueCells}>
             Remove All Clues
           </button>
+          <button 
+            className={`btn ${isValidating ? 'btn-warning' : 'btn-info'}`} 
+            onClick={() => validateAllWords(grid)}
+            disabled={isValidating}
+          >
+            {isValidating ? 'Validating...' : 'Validate Words'}
+          </button>
         </div>
 
         <div className="grid-info">
@@ -1095,6 +1625,7 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
         </div>
       </div>
 
+      <div className="grid-and-suggestions">
       <div className="grid-container">
         <svg className="arrow-overlay" style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 10 }}>
           {grid.map((row, rowIndex) => 
@@ -1241,21 +1772,38 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
                 <div
                   key={`${rowIndex}-${colIndex}`}
                   className={`grid-cell ${cell.type} ${selectedCell?.row === rowIndex && selectedCell?.col === colIndex ? 'selected' : ''} ${isAnswerCell(rowIndex, colIndex) ? 'answer-cell' : ''} ${cell.type === 'clue' && getConnectedClueCells(rowIndex, colIndex).some(c => c.type === 'clue-extension') ? 'has-extensions' : ''} ${selectedClueCells.some(selected => selected.row === rowIndex && selected.col === colIndex) ? 'multi-selected' : ''}`}
-                  onClick={() => handleCellClick(rowIndex, colIndex)}
+                  onClick={(e) => handleCellClick(rowIndex, colIndex, e)}
                   onContextMenu={(e) => handleCellRightClick(e, rowIndex, colIndex)}
                   data-row={rowIndex}
                   data-col={colIndex}
                 >
                   {cell.type === 'letter' ? (
-                    <input
-                      type="text"
-                      maxLength={1}
-                      value={cell.value}
-                      onChange={(e) => handleCellInput(rowIndex, colIndex, e.target.value)}
-                      onKeyDown={(e) => handleCellKeyDown(rowIndex, colIndex, e)}
-                      className="cell-input"
-                      placeholder=""
-                    />
+                    <div className="letter-cell-container">
+                      <input
+                        type="text"
+                        maxLength={1}
+                        value={cell.value}
+                        onChange={(e) => handleCellInput(rowIndex, colIndex, e.target.value)}
+                        onKeyDown={(e) => handleCellKeyDown(rowIndex, colIndex, e)}
+                        className="cell-input"
+                        placeholder=""
+                      />
+                      {cell.value && (
+                        <div className="validation-indicator">
+                          {(() => {
+                            const validation = getCellValidationStatus(rowIndex, colIndex);
+                            if (validation) {
+                              return validation.valid ? (
+                                <span className="validation-valid">✓</span>
+                              ) : (
+                                <span className="validation-invalid">✗</span>
+                              );
+                            }
+                            return null;
+                          })()}
+                        </div>
+                      )}
+                    </div>
                   ) : cell.type === 'clue' ? (
                     <div className="clue-cell">
                       <input
@@ -1280,6 +1828,77 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
               ))}
             </div>
           ))}
+        </div>
+        </div>
+        
+        {/* Word Suggestions Panel */}
+        <div className="suggestions-panel">
+          <div className="suggestions-header">
+            <h4>Word Suggestions</h4>
+            <p className="help-text">
+              Suggestions appear automatically when you place a clue cell
+            </p>
+            <button onClick={() => {
+              console.log('🧪 TEST BUTTON CLICKED!');
+              alert('Test button clicked!');
+              fetchWordSuggestions('T?ST');
+            }} className="btn btn-sm btn-info" style={{marginTop: '10px'}}>
+              Test T?ST
+            </button>
+            <button onClick={async () => {
+              console.log('🏥 Testing server connection...');
+              try {
+                const response = await fetch('http://localhost:3001/test');
+                const data = await response.json();
+                console.log('✅ Server response:', data);
+                alert(`Server is reachable! Response: ${data.message}`);
+              } catch (error) {
+                console.error('❌ Server connection failed:', error);
+                alert(`Server connection failed! Error: ${error.message}`);
+              }
+            }} className="btn btn-sm btn-warning" style={{marginTop: '5px'}}>
+              Test Server
+            </button>
+          </div>
+          
+          <div className="suggestions-content">
+            {isLoadingSuggestions ? (
+              <div className="loading-suggestions">
+                <div className="spinner"></div>
+                <p>Finding Swedish words...</p>
+              </div>
+            ) : suggestions.length === 0 ? (
+              <div className="no-suggestions">
+                <p>No suggestions yet.</p>
+                <p>Type letters or click on letter cells to see Swedish word suggestions.</p>
+              </div>
+            ) : (
+              <div className="suggestions-list">
+                <div className="current-pattern">
+                  <strong>Pattern:</strong> <code>{currentPattern}</code>
+                </div>
+                {suggestions.map((suggestion, index) => (
+                  <div 
+                    key={index}
+                    className="suggestion-item"
+                    onClick={() => applySuggestedWord(suggestion.word)}
+                  >
+                    <div className="suggestion-word">
+                      <strong>{suggestion.word}</strong>
+                      <span className="suggestion-length">({suggestion.length} letters)</span>
+                    </div>
+                    <div className="suggestion-meta">
+                      <span className={`difficulty-badge ${suggestion.difficulty}`}>
+                        {suggestion.difficulty}
+                      </span>
+                      <span className="category">{suggestion.category}</span>
+                      <span className="frequency">★{suggestion.frequency_score}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -1364,6 +1983,7 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
           <li><strong>Arrow Directions:</strong> Words only run EAST (right) or SOUTH (down) from clue cells</li>
           <li><strong>Clue Extensions:</strong> Use Multi-Select mode to merge clue cells into extended areas</li>
           <li><strong>Multi-Select Workflow:</strong> 1) Click "Multi-Select" button, 2) Click clue cells to select them, 3) Click "Merge Selected Cells" to create extensions</li>
+          <li><strong>Word Suggestions:</strong> Suggestions appear automatically as you type or click on letter cells. Click any suggestion to apply it instantly!</li>
         </ul>
       </div>
 

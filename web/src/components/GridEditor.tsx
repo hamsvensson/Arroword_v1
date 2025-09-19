@@ -314,6 +314,52 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     return wordValidation.get(key);
   };
 
+  // Check if a suggestion would create invalid word combinations
+  const wouldCreateInvalidWords = async (suggestedWord: string, pattern: { pattern: string; positions: Array<{ row: number; col: number }> }): Promise<boolean> => {
+    console.log('\n🔍 === CHECKING SUGGESTION VALIDITY ===');
+    console.log('🔤 Suggested word:', suggestedWord);
+    console.log('📍 Pattern positions:', pattern.positions);
+    
+    // Create a temporary grid with the suggestion applied
+    const tempGrid = grid.map(row => row.map(cell => ({ ...cell })));
+    
+    // Apply the suggestion to the temporary grid
+    suggestedWord.split('').forEach((letter, index) => {
+      const pos = pattern.positions[index];
+      if (pos && tempGrid[pos.row] && tempGrid[pos.row][pos.col] && tempGrid[pos.row][pos.col].type === 'letter') {
+        tempGrid[pos.row][pos.col] = {
+          ...tempGrid[pos.row][pos.col],
+          value: letter.toUpperCase()
+        };
+      }
+    });
+    
+    console.log('🔍 Temporary grid created, finding all word sequences...');
+    
+    // Find all word sequences in the temporary grid
+    const sequences = findAllWordSequences(tempGrid);
+    console.log('📝 Found sequences in temp grid:', sequences);
+    
+    // Validate each sequence
+    for (const sequence of sequences) {
+      if (sequence.word.length >= 2) {
+        console.log(`🔍 Validating sequence: "${sequence.word}"`);
+        const validation = await validateWord(sequence.word);
+        console.log(`📊 Validation result for "${sequence.word}":`, validation);
+        
+        if (!validation.valid) {
+          console.log(`❌ Invalid word found: "${sequence.word}"`);
+          console.log('🔍 === END CHECKING SUGGESTION VALIDITY (INVALID) ===\n');
+          return true; // Would create invalid words
+        }
+      }
+    }
+    
+    console.log('✅ All sequences are valid');
+    console.log('🔍 === END CHECKING SUGGESTION VALIDITY (VALID) ===\n');
+    return false; // Would not create invalid words
+  };
+
   // Fetch word suggestions from API
   const fetchWordSuggestions = async (pattern: string) => {
     console.log('\n🌐 === FRONTEND: FETCHING WORD SUGGESTIONS ===');
@@ -328,7 +374,7 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     console.log('⏳ Setting loading state to true');
     setIsLoadingSuggestions(true);
     
-    const url = `http://localhost:3001/api/words/suggestions?pattern=${encodeURIComponent(pattern)}&limit=10`;
+    const url = `http://localhost:3001/api/words/suggestions?pattern=${encodeURIComponent(pattern)}&limit=20`;
     console.log('🌐 API URL:', url);
     
     try {
@@ -345,11 +391,53 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
         console.log('✅ Response OK, parsing JSON...');
         const data = await response.json();
         console.log('📊 Parsed response data:', data);
-        console.log('📝 Suggestions array:', data.suggestions);
-        console.log('📊 Number of suggestions:', data.suggestions?.length || 0);
+        console.log('📝 Raw suggestions array:', data.suggestions);
+        console.log('📊 Number of raw suggestions:', data.suggestions?.length || 0);
         
-        setSuggestions(data.suggestions || []);
-        console.log('✅ Suggestions state updated');
+        const rawSuggestions = data.suggestions || [];
+        console.log('🔍 Starting validation of suggestions...');
+        
+        // Get the current pattern info for validation
+        if (!suggestionPosition) {
+          console.log('❌ No suggestion position available for validation');
+          setSuggestions(rawSuggestions);
+          return;
+        }
+        
+        const { row, col } = suggestionPosition;
+        const horizontalPattern = detectWordPattern(row, col, 'horizontal', grid);
+        const verticalPattern = detectWordPattern(row, col, 'vertical', grid);
+        const bestPattern = horizontalPattern.pattern === pattern ? horizontalPattern : verticalPattern;
+        
+        console.log('📍 Using pattern for validation:', bestPattern);
+        
+        // Filter suggestions by validating them
+        const validSuggestions: Array<{
+          word: string;
+          length: number;
+          category: string;
+          difficulty: string;
+          frequency_score: number;
+        }> = [];
+        for (const suggestion of rawSuggestions) {
+          console.log(`🔍 Validating suggestion: "${suggestion.word}"`);
+          const wouldCreateInvalid = await wouldCreateInvalidWords(suggestion.word, bestPattern);
+          
+          if (!wouldCreateInvalid) {
+            console.log(`✅ Suggestion "${suggestion.word}" is valid`);
+            validSuggestions.push(suggestion);
+          } else {
+            console.log(`❌ Suggestion "${suggestion.word}" would create invalid words`);
+          }
+        }
+        
+        console.log('📊 Validation complete:');
+        console.log(`  - Raw suggestions: ${rawSuggestions.length}`);
+        console.log(`  - Valid suggestions: ${validSuggestions.length}`);
+        console.log(`  - Filtered out: ${rawSuggestions.length - validSuggestions.length}`);
+        
+        setSuggestions(validSuggestions);
+        console.log('✅ Valid suggestions state updated');
       } else {
         console.error('❌ Response not OK:', response.status, response.statusText);
         const errorText = await response.text();

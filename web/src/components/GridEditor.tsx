@@ -29,6 +29,7 @@ interface GridEditorProps {
 const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpdate }) => {
   const [selectedCell, setSelectedCell] = useState<{ row: number; col: number } | null>(null);
   const [cellType, setCellType] = useState<'letter' | 'clue' | 'clue-extension'>('letter');
+  const [typingDirection, setTypingDirection] = useState<'horizontal' | 'vertical'>('horizontal');
   const [arrowDirection, setArrowDirection] = useState<'up' | 'down' | 'left' | 'right' | 'up-right' | 'down-right' | 'right-down' | 'left-down'>('right');
   const [contextMenu, setContextMenu] = useState<{ row: number; col: number; x: number; y: number } | null>(null);
   const [editingClueId, setEditingClueId] = useState<string | null>(null);
@@ -360,9 +361,9 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     return false; // Would not create invalid words
   };
 
-  // Fetch word suggestions from API
+  // Fetch contextual word suggestions from API
   const fetchWordSuggestions = async (pattern: string) => {
-    console.log('\n🌐 === FRONTEND: FETCHING WORD SUGGESTIONS ===');
+    console.log('\n🌐 === FRONTEND: FETCHING CONTEXTUAL WORD SUGGESTIONS ===');
     console.log('🔤 Pattern to fetch:', pattern);
     console.log('📏 Pattern length:', pattern.length);
     
@@ -371,15 +372,46 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
       return;
     }
     
+    if (!suggestionPosition) {
+      console.log('❌ No suggestion position available, aborting');
+      return;
+    }
+    
     console.log('⏳ Setting loading state to true');
     setIsLoadingSuggestions(true);
     
-    const url = `http://localhost:3001/api/words/suggestions?pattern=${encodeURIComponent(pattern)}&limit=20`;
+    const { row, col } = suggestionPosition;
+    const horizontalPattern = detectWordPattern(row, col, 'horizontal', grid);
+    const verticalPattern = detectWordPattern(row, col, 'vertical', grid);
+    const bestPattern = horizontalPattern.pattern === pattern ? horizontalPattern : verticalPattern;
+    const direction = horizontalPattern.pattern === pattern ? 'horizontal' : 'vertical';
+    
+    console.log('📍 Suggestion position:', { row, col });
+    console.log('📐 Direction:', direction);
+    console.log('🎯 Best pattern:', bestPattern);
+    
+    const url = `http://localhost:3001/api/words/suggestions/contextual`;
     console.log('🌐 API URL:', url);
     
+    const requestBody = {
+      grid: grid,
+      targetPosition: { row, col },
+      direction: direction,
+      language: 'sv',
+      limit: 20
+    };
+    
+    console.log('📤 Request body:', JSON.stringify(requestBody, null, 2));
+    
     try {
-      console.log('📡 Making fetch request...');
-      const response = await fetch(url);
+      console.log('📡 Making POST request...');
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(requestBody)
+      });
       
       console.log('📡 Response received:');
       console.log('  - Status:', response.status);
@@ -391,53 +423,15 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
         console.log('✅ Response OK, parsing JSON...');
         const data = await response.json();
         console.log('📊 Parsed response data:', data);
-        console.log('📝 Raw suggestions array:', data.suggestions);
-        console.log('📊 Number of raw suggestions:', data.suggestions?.length || 0);
+        console.log('📝 Suggestions array:', data.suggestions);
+        console.log('📊 Number of suggestions:', data.suggestions?.length || 0);
+        console.log('🎯 Target pattern:', data.targetPattern);
+        console.log('📊 Constraints:', data.constraints);
         
-        const rawSuggestions = data.suggestions || [];
-        console.log('🔍 Starting validation of suggestions...');
-        
-        // Get the current pattern info for validation
-        if (!suggestionPosition) {
-          console.log('❌ No suggestion position available for validation');
-          setSuggestions(rawSuggestions);
-          return;
-        }
-        
-        const { row, col } = suggestionPosition;
-        const horizontalPattern = detectWordPattern(row, col, 'horizontal', grid);
-        const verticalPattern = detectWordPattern(row, col, 'vertical', grid);
-        const bestPattern = horizontalPattern.pattern === pattern ? horizontalPattern : verticalPattern;
-        
-        console.log('📍 Using pattern for validation:', bestPattern);
-        
-        // Filter suggestions by validating them
-        const validSuggestions: Array<{
-          word: string;
-          length: number;
-          category: string;
-          difficulty: string;
-          frequency_score: number;
-        }> = [];
-        for (const suggestion of rawSuggestions) {
-          console.log(`🔍 Validating suggestion: "${suggestion.word}"`);
-          const wouldCreateInvalid = await wouldCreateInvalidWords(suggestion.word, bestPattern);
-          
-          if (!wouldCreateInvalid) {
-            console.log(`✅ Suggestion "${suggestion.word}" is valid`);
-            validSuggestions.push(suggestion);
-          } else {
-            console.log(`❌ Suggestion "${suggestion.word}" would create invalid words`);
-          }
-        }
-        
-        console.log('📊 Validation complete:');
-        console.log(`  - Raw suggestions: ${rawSuggestions.length}`);
-        console.log(`  - Valid suggestions: ${validSuggestions.length}`);
-        console.log(`  - Filtered out: ${rawSuggestions.length - validSuggestions.length}`);
-        
-        setSuggestions(validSuggestions);
-        console.log('✅ Valid suggestions state updated');
+        const suggestions = data.suggestions || [];
+        console.log('✅ Setting suggestions directly (no additional validation needed)');
+        setSuggestions(suggestions);
+        console.log('✅ Suggestions state updated');
       } else {
         console.error('❌ Response not OK:', response.status, response.statusText);
         const errorText = await response.text();
@@ -455,7 +449,7 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     } finally {
       console.log('⏳ Setting loading state to false');
       setIsLoadingSuggestions(false);
-      console.log('🌐 === END FRONTEND: FETCHING WORD SUGGESTIONS ===\n');
+      console.log('🌐 === END FRONTEND: FETCHING CONTEXTUAL WORD SUGGESTIONS ===\n');
     }
   };
 
@@ -719,23 +713,26 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
       // Trigger word validation
       validateAllWords(newGrid);
       
-      // Auto-advance to next cell if this cell is part of an answer sequence
-      const clues = calculateAnswerSequences(newGrid);
-      const currentClue = clues.find(clue => 
-        clue.answerCells.some(cell => cell.row === row && cell.col === col)
-      );
-      
-      if (currentClue && value.length > 0) {
-        // Find the next cell in the answer sequence
-        const currentIndex = currentClue.answerCells.findIndex(cell => 
-          cell.row === row && cell.col === col
-        );
+      // Auto-advance to next cell based on typing direction
+      if (value.length > 0) {
+        let nextRow = row;
+        let nextCol = col;
         
-        if (currentIndex < currentClue.answerCells.length - 1) {
-          // Move to next cell in sequence
-          const nextCell = currentClue.answerCells[currentIndex + 1];
+        if (typingDirection === 'horizontal') {
+          // Move right
+          nextCol = col + 1;
+        } else {
+          // Move down
+          nextRow = row + 1;
+        }
+        
+        // Check if the next cell is within grid bounds and is a letter cell
+        if (nextRow < grid.length && nextCol < grid[0].length && 
+            grid[nextRow] && grid[nextRow][nextCol] && 
+            grid[nextRow][nextCol].type === 'letter') {
+          
           setTimeout(() => {
-            const nextInput = document.querySelector(`[data-row="${nextCell.row}"][data-col="${nextCell.col}"] .cell-input`) as HTMLInputElement;
+            const nextInput = document.querySelector(`[data-row="${nextRow}"][data-col="${nextCol}"] .cell-input`) as HTMLInputElement;
             if (nextInput) {
               nextInput.focus();
             }
@@ -793,11 +790,43 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
         newGrid[row][col] = { type: 'letter', value: '' };
         onGridChange(newGrid);
         
-        // Move to previous cell on backspace
-        if (e.key === 'Backspace' && col > 0) {
-          const prevCell = document.querySelector(`[data-row="${row}"][data-col="${col - 1}"] .cell-input, [data-row="${row}"][data-col="${col - 1}"] .clue-input`) as HTMLInputElement;
-          if (prevCell) prevCell.focus();
+        // Move to previous cell on backspace based on typing direction
+        if (e.key === 'Backspace') {
+          let prevRow = row;
+          let prevCol = col;
+          
+          if (typingDirection === 'horizontal' && col > 0) {
+            // Move left
+            prevCol = col - 1;
+          } else if (typingDirection === 'vertical' && row > 0) {
+            // Move up
+            prevRow = row - 1;
+          }
+          
+          if (prevRow !== row || prevCol !== col) {
+            const prevCell = document.querySelector(`[data-row="${prevRow}"][data-col="${prevCol}"] .cell-input, [data-row="${prevRow}"][data-col="${prevCol}"] .clue-input`) as HTMLInputElement;
+            if (prevCell) prevCell.focus();
+          }
         }
+      }
+    } else if (e.key === 'Tab' || e.key === 'Enter') {
+      // Move in typing direction
+      e.preventDefault();
+      let nextRow = row;
+      let nextCol = col;
+      
+      if (typingDirection === 'horizontal') {
+        // Move right
+        nextCol = col + 1;
+      } else {
+        // Move down
+        nextRow = row + 1;
+      }
+      
+      // Check if the next cell is within grid bounds
+      if (nextRow < grid.length && nextCol < grid[0].length) {
+        const nextCell = document.querySelector(`[data-row="${nextRow}"][data-col="${nextCol}"] .cell-input, [data-row="${nextRow}"][data-col="${nextCol}"] .clue-input`) as HTMLInputElement;
+        if (nextCell) nextCell.focus();
       }
     } else if (e.key === 'ArrowRight' && col < grid[0].length - 1) {
       const nextCell = document.querySelector(`[data-row="${row}"][data-col="${col + 1}"] .cell-input, [data-row="${row}"][data-col="${col + 1}"] .clue-input`) as HTMLInputElement;
@@ -1631,6 +1660,24 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
           >
             {isMultiSelectMode ? '🔗 Multi-Select Active' : '🔗 Multi-Select'}
           </button>
+        </div>
+
+        <div className="control-group">
+          <label>Typing Direction:</label>
+          <div className="typing-direction-buttons">
+            <button 
+              className={`btn btn-sm ${typingDirection === 'horizontal' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setTypingDirection('horizontal')}
+            >
+              → Horizontal
+            </button>
+            <button 
+              className={`btn btn-sm ${typingDirection === 'vertical' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setTypingDirection('vertical')}
+            >
+              ↓ Vertical
+            </button>
+          </div>
         </div>
 
         {cellType === 'clue' && (

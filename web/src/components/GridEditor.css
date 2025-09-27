@@ -27,7 +27,8 @@
 }
 
 .cell-type-buttons,
-.arrow-direction-buttons {
+.arrow-direction-buttons,
+.typing-direction-buttons {
   display: flex;
   gap: 5px;
 }

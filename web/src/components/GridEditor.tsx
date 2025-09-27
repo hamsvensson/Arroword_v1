@@ -383,8 +383,10 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     const { row, col } = suggestionPosition;
     const horizontalPattern = detectWordPattern(row, col, 'horizontal', grid);
     const verticalPattern = detectWordPattern(row, col, 'vertical', grid);
-    const bestPattern = horizontalPattern.pattern === pattern ? horizontalPattern : verticalPattern;
-    const direction = horizontalPattern.pattern === pattern ? 'horizontal' : 'vertical';
+    
+    // Use typing direction to determine which pattern to prioritize
+    const direction = typingDirection;
+    const bestPattern = typingDirection === 'horizontal' ? horizontalPattern : verticalPattern;
     
     console.log('📍 Suggestion position:', { row, col });
     console.log('📐 Direction:', direction);
@@ -509,16 +511,26 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     const horizontalPattern = detectWordPattern(row, col, 'horizontal', currentGrid);
     const verticalPattern = detectWordPattern(row, col, 'vertical', currentGrid);
     
-    // Choose the best pattern - prefer patterns with empty cells, otherwise choose the longer one
+    // Choose the best pattern based on typing direction and pattern quality
     const bestPattern = (() => {
-      if (horizontalPattern.hasEmptyCells && verticalPattern.hasEmptyCells) {
-        return horizontalPattern.positions.length > verticalPattern.positions.length ? horizontalPattern : verticalPattern;
-      } else if (horizontalPattern.hasEmptyCells) {
-        return horizontalPattern;
-      } else if (verticalPattern.hasEmptyCells) {
-        return verticalPattern;
+      const horizontalDirection = typingDirection === 'horizontal';
+      const targetPattern = horizontalDirection ? horizontalPattern : verticalPattern;
+      const otherPattern = horizontalDirection ? verticalPattern : horizontalPattern;
+      
+      console.log('Typing direction:', typingDirection);
+      console.log('Target pattern (typing direction):', targetPattern);
+      console.log('Other pattern:', otherPattern);
+      
+      // Prioritize the pattern that matches the typing direction
+      if (targetPattern.pattern.length >= 2) {
+        console.log('Using pattern matching typing direction');
+        return targetPattern;
+      } else if (otherPattern.pattern.length >= 2) {
+        console.log('Using alternative pattern (typing direction not available)');
+        return otherPattern;
       } else {
-        return horizontalPattern.positions.length > verticalPattern.positions.length ? horizontalPattern : verticalPattern;
+        console.log('No valid pattern found');
+        return null;
       }
     })();
     
@@ -528,7 +540,7 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
       best: bestPattern
     });
     
-    if (bestPattern.pattern.length >= 2) {
+    if (bestPattern && bestPattern.pattern.length >= 2) {
       console.log('Fetching suggestions for pattern:', bestPattern.pattern);
       setCurrentPattern(bestPattern.pattern);
       setSuggestionPosition({
@@ -1971,7 +1983,9 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
           <div className="suggestions-header">
             <h4>Word Suggestions</h4>
             <p className="help-text">
-              Suggestions appear automatically when you place a clue cell
+              Suggestions appear automatically when you type letters. 
+              <br />
+              <strong>Typing direction</strong> controls which direction suggestions are generated for.
             </p>
             <button onClick={() => {
               console.log('🧪 TEST BUTTON CLICKED!');
@@ -2005,12 +2019,17 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
             ) : suggestions.length === 0 ? (
               <div className="no-suggestions">
                 <p>No suggestions yet.</p>
-                <p>Type letters or click on letter cells to see Swedish word suggestions.</p>
+                <p>Type letters in the grid to see Swedish word suggestions.</p>
+                <p><strong>Tip:</strong> Use the typing direction selector to control which direction suggestions are generated for.</p>
               </div>
             ) : (
               <div className="suggestions-list">
                 <div className="current-pattern">
                   <strong>Pattern:</strong> <code>{currentPattern}</code>
+                  <br />
+                  <strong>Direction:</strong> <span className="direction-indicator">
+                    {typingDirection === 'horizontal' ? '→ Horizontal' : '↓ Vertical'}
+                  </span>
                 </div>
                 {suggestions.map((suggestion, index) => (
                   <div 

@@ -856,6 +856,17 @@ textarea.form-control {
   color: #495057;
 }
 
+.direction-indicator {
+  background: #667eea;
+  color: white;
+  padding: 2px 8px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
 .suggestions-panel .suggestions-list {
   display: flex;
   flex-direction: column;

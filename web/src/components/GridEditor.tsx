@@ -138,9 +138,9 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     }
     
     if (direction === 'horizontal') {
-      // Find the start of the word (go left until we hit a boundary or non-letter cell)
+      // Find the start of the word (go left until we hit a boundary, non-letter cell, or empty cell)
       let currentCol = startCol;
-      while (currentCol > 0 && currentGrid[startRow] && currentGrid[startRow][currentCol - 1] && currentGrid[startRow][currentCol - 1].type === 'letter') {
+      while (currentCol > 0 && currentGrid[startRow] && currentGrid[startRow][currentCol - 1] && currentGrid[startRow][currentCol - 1].type === 'letter' && currentGrid[startRow][currentCol - 1].value && currentGrid[startRow][currentCol - 1].value.trim()) {
         currentCol--;
       }
       
@@ -152,9 +152,9 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
         currentCol++;
       }
     } else {
-      // Find the start of the word (go up until we hit a boundary or non-letter cell)
+      // Find the start of the word (go up until we hit a boundary, non-letter cell, or empty cell)
       let currentRow = startRow;
-      while (currentRow > 0 && currentGrid[currentRow - 1] && currentGrid[currentRow - 1][startCol] && currentGrid[currentRow - 1][startCol].type === 'letter') {
+      while (currentRow > 0 && currentGrid[currentRow - 1] && currentGrid[currentRow - 1][startCol] && currentGrid[currentRow - 1][startCol].type === 'letter' && currentGrid[currentRow - 1][startCol].value && currentGrid[currentRow - 1][startCol].value.trim()) {
         currentRow--;
       }
       

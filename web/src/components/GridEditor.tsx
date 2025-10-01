@@ -1019,6 +1019,10 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     setWordClueConnections(prev => {
       const newMap = new Map(prev);
       newMap.set(connectionKey, newConnection);
+      
+      // Debug: Log all connections after adding new one
+      console.log('🔗 All connections after linking:', Array.from(newMap.entries()));
+      
       return newMap;
     });
 
@@ -1045,11 +1049,16 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
   };
 
   const updateClueText = (wordKey: string, clueText: string) => {
+    console.log(`📝 Updating clue text for ${wordKey}: "${clueText}"`);
+    
     setWordClueConnections(prev => {
       const newMap = new Map(prev);
       const connection = newMap.get(wordKey);
       if (connection) {
         newMap.set(wordKey, { ...connection, clueText });
+        console.log(`✅ Updated connection for ${wordKey}:`, newMap.get(wordKey));
+      } else {
+        console.log(`❌ Connection not found for ${wordKey}`);
       }
       return newMap;
     });
@@ -2532,25 +2541,64 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
                     ) : cell.type === 'clue' ? (
                       <div className="clue-cell">
                         {(() => {
-                          // Find the connection for this clue cell
-                          const connection = Array.from(wordClueConnections.values()).find(conn => 
+                          // Find all connections for this clue cell
+                          const connections = Array.from(wordClueConnections.values()).filter(conn => 
                             conn.clueRow === rowIndex && conn.clueCol === colIndex
                           );
                           
-                          if (connection) {
-                            // This clue cell is linked to a word - show the clue text
-                            const wordKey = `${connection.wordStartRow}-${connection.wordStartCol}-${connection.direction}`;
-                            return (
-                              <input
-                                type="text"
-                                value={connection.clueText}
-                                onChange={(e) => updateClueText(wordKey, e.target.value)}
-                                onKeyDown={(e) => handleCellKeyDown(rowIndex, colIndex, e)}
-                                placeholder="Clue"
-                                className="clue-input"
-                                maxLength={20}
-                              />
-                            );
+                          // Debug logging
+                          if (connections.length > 0) {
+                            console.log(`✅ Clue cell (${rowIndex}, ${colIndex}) has ${connections.length} connections:`, connections);
+                            connections.forEach((conn, idx) => {
+                              console.log(`  Connection ${idx + 1}:`, {
+                                wordKey: `${conn.wordStartRow}-${conn.wordStartCol}-${conn.direction}`,
+                                clueText: conn.clueText,
+                                cluePosition: `(${conn.clueRow}, ${conn.clueCol})`
+                              });
+                            });
+                          } else {
+                            console.log(`❌ No connections found for clue cell (${rowIndex}, ${colIndex})`);
+                            console.log('All available connections:', Array.from(wordClueConnections.entries()));
+                          }
+                          
+                          if (connections.length > 0) {
+                            // This clue cell is linked to one or more words
+                            if (connections.length === 1) {
+                              // Single word - show single input
+                              const connection = connections[0];
+                              const wordKey = `${connection.wordStartRow}-${connection.wordStartCol}-${connection.direction}`;
+                              return (
+                                <input
+                                  type="text"
+                                  value={connection.clueText}
+                                  onChange={(e) => updateClueText(wordKey, e.target.value)}
+                                  onKeyDown={(e) => handleCellKeyDown(rowIndex, colIndex, e)}
+                                  placeholder="Clue"
+                                  className="clue-input"
+                                  maxLength={20}
+                                />
+                              );
+                            } else {
+                              // Multiple words - show structured multi-clue layout
+                              return (
+                                <div className="multi-clue-cell">
+                                  {connections.map((connection, index) => {
+                                    const wordKey = `${connection.wordStartRow}-${connection.wordStartCol}-${connection.direction}`;
+                                    
+                                    return (
+                                      <div key={wordKey} className="clue-section">
+                                        <div className="clue-text-display">
+                                          {connection.clueText || 'Clue'}
+                                        </div>
+                                        {index < connections.length - 1 && (
+                                          <div className="clue-divider"></div>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              );
+                            }
                           } else {
                             // This clue cell is not linked - show placeholder
                             return (

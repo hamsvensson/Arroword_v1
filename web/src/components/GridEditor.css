@@ -611,6 +611,21 @@ textarea.form-control {
   color: rgba(255, 255, 255, 0.7) !important;
 }
 
+.grid-cell.suggestion-selected {
+  background: #28a745 !important;
+  color: white !important;
+  border: 2px solid #1e7e34 !important;
+  box-shadow: 0 0 8px rgba(40, 167, 69, 0.5);
+}
+
+.grid-cell.suggestion-selected input {
+  color: white !important;
+}
+
+.grid-cell.suggestion-selected input::placeholder {
+  color: rgba(255, 255, 255, 0.7) !important;
+}
+
 /* Word Suggestions Modal */
 .suggestions-modal {
   background: white;

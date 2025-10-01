@@ -275,7 +275,8 @@ router.post('/suggestions/contextual', async (req, res) => {
       targetPosition, 
       direction, 
       language = 'sv', 
-      limit = 20 
+      limit = 20,
+      selectedCells 
     } = req.body;
     
     console.log('📋 Parsed parameters:', { 
@@ -293,31 +294,64 @@ router.post('/suggestions/contextual', async (req, res) => {
       });
     }
     
-    // Analyze the grid to find constraints
-    const constraints = analyzeGridConstraints(grid, targetPosition, direction);
-    console.log('🔍 Grid constraints analysis:', constraints);
-    
     // Generate pattern for the target word
-    const targetPattern = generateTargetPattern(grid, targetPosition, direction);
-    console.log('🎯 Target pattern:', targetPattern);
-    console.log('🎯 Target pattern details:', {
-      pattern: targetPattern.pattern,
-      length: targetPattern.length,
-      positions: targetPattern.positions
-    });
+    let targetPattern;
+    let constraints: Array<{
+      position: {row: number, col: number},
+      direction: 'horizontal' | 'vertical',
+      pattern: string,
+      existingLetters: string[],
+      canExtend: boolean
+    }> = [];
+    
+    if (selectedCells && selectedCells.length > 0) {
+      // Use selected cells to create pattern - skip constraint analysis for manual selection
+      console.log('🎯 Using selected cells for pattern generation');
+      const sortedCells = [...selectedCells].sort((a, b) => {
+        if (a.row !== b.row) return a.row - b.row;
+        return a.col - b.col;
+      });
+      
+      const pattern = sortedCells.map(pos => {
+        const cell = grid[pos.row][pos.col];
+        return cell.value || '?';
+      }).join('');
+      
+      targetPattern = {
+        pattern: pattern,
+        positions: sortedCells,
+        length: pattern.length
+      };
+      
+      console.log('🎯 Generated pattern from selected cells:', targetPattern);
+      console.log('🎯 Skipping constraint analysis for manual cell selection');
+    } else {
+      // Use automatic pattern detection with constraint analysis
+      constraints = analyzeGridConstraints(grid, targetPosition, direction);
+      console.log('🔍 Grid constraints analysis:', constraints);
+      
+      targetPattern = generateTargetPattern(grid, targetPosition, direction);
+      console.log('🎯 Target pattern:', targetPattern);
+      console.log('🎯 Target pattern details:', {
+        pattern: targetPattern.pattern,
+        length: targetPattern.length,
+        positions: targetPattern.positions
+      });
+    }
     
     if (!targetPattern) {
       console.log('❌ Could not generate target pattern');
       return res.status(400).json({ error: 'Could not generate target pattern' });
     }
     
-    // Find suggestions that satisfy all constraints
-    const suggestions = await findConstrainedSuggestions(
-      targetPattern, 
-      constraints, 
-      language, 
-      limit
-    );
+  // Find suggestions that satisfy all constraints (or just pattern if manual selection)
+  const suggestions = await findConstrainedSuggestions(
+    targetPattern, 
+    constraints, 
+    language, 
+    limit,
+    grid
+  );
     
     console.log('📊 Found suggestions:', suggestions.length);
     console.log('🔍 === END CONTEXTUAL WORD SUGGESTIONS API CALL ===\n');
@@ -553,7 +587,8 @@ async function findConstrainedSuggestions(
   targetPattern: {pattern: string, positions: any[], length: number},
   constraints: any[],
   language: string,
-  limit: number
+  limit: number,
+  grid: any[][]
 ) {
   console.log('\n🔍 === FINDING CONSTRAINED SUGGESTIONS ===');
   console.log('🎯 Target pattern:', targetPattern);
@@ -593,49 +628,106 @@ async function findConstrainedSuggestions(
   const candidates = rows as any[];
   console.log('📊 Initial candidates:', candidates.length);
   
-  // Filter candidates based on constraints
+  // Filter candidates based on constraints (or return all if no constraints)
   const validSuggestions: any[] = [];
   
-  for (const candidate of candidates) {
-    console.log(`🔍 Checking candidate: "${candidate.word}"`);
+  if (constraints.length === 0) {
+    // No constraints - but still validate intersecting words for manual selection
+    console.log('🎯 No constraints - validating intersecting words for manual selection');
     
-    let isValid = true;
-    
-    // Check each constraint
-    for (let i = 0; i < constraints.length; i++) {
-      const constraint = constraints[i];
-      const candidateLetter = candidate.word[i];
+    for (const candidate of candidates) {
+      console.log(`🔍 Checking candidate: "${candidate.word}"`);
       
-      console.log(`  - Constraint ${i}: position ${constraint.position.row},${constraint.position.col}, letter "${candidateLetter}"`);
+      let isValid = true;
       
-      // Check if this letter creates a valid partial word
-      const isValidPartial = await checkPartialWordValidity(
-        constraint.pattern,
-        candidateLetter,
-        constraint.position,
-        constraint.direction,
-        language,
-        pool
-      );
+      // Check intersecting words for each position
+      for (let i = 0; i < targetPattern.positions.length; i++) {
+        const pos = targetPattern.positions[i];
+        const candidateLetter = candidate.word[i];
+        
+        console.log(`  - Position ${i}: (${pos.row},${pos.col}) with letter "${candidateLetter}"`);
+        
+        // Check horizontal intersecting word
+        const horizontalWord = await getIntersectingWord(grid, pos, 'horizontal', candidateLetter);
+        if (horizontalWord && horizontalWord.length > 1) {
+          console.log(`    📏 Horizontal word: "${horizontalWord}"`);
+          const isValidHorizontal = await checkWordExists(horizontalWord, language, pool);
+          if (!isValidHorizontal) {
+            console.log(`    ❌ Invalid horizontal word: "${horizontalWord}"`);
+            isValid = false;
+            break;
+          }
+          console.log(`    ✅ Valid horizontal word: "${horizontalWord}"`);
+        }
+        
+        // Check vertical intersecting word
+        const verticalWord = await getIntersectingWord(grid, pos, 'vertical', candidateLetter);
+        if (verticalWord && verticalWord.length > 1) {
+          console.log(`    📏 Vertical word: "${verticalWord}"`);
+          const isValidVertical = await checkWordExists(verticalWord, language, pool);
+          if (!isValidVertical) {
+            console.log(`    ❌ Invalid vertical word: "${verticalWord}"`);
+            isValid = false;
+            break;
+          }
+          console.log(`    ✅ Valid vertical word: "${verticalWord}"`);
+        }
+      }
       
-      if (!isValidPartial) {
-        console.log(`    ❌ Invalid partial word for constraint ${i}`);
-        isValid = false;
-        break;
+      if (isValid) {
+        validSuggestions.push(candidate);
+        console.log(`✅ Candidate "${candidate.word}" is valid`);
       } else {
-        console.log(`    ✅ Valid partial word for constraint ${i}`);
+        console.log(`❌ Candidate "${candidate.word}" is invalid`);
+      }
+      
+      if (validSuggestions.length >= limit) {
+        break;
       }
     }
-    
-    if (isValid) {
-      validSuggestions.push(candidate);
-      console.log(`✅ Candidate "${candidate.word}" is valid`);
-    } else {
-      console.log(`❌ Candidate "${candidate.word}" is invalid`);
-    }
-    
-    if (validSuggestions.length >= limit) {
-      break;
+  } else {
+    // Check constraints for each candidate
+    for (const candidate of candidates) {
+      console.log(`🔍 Checking candidate: "${candidate.word}"`);
+      
+      let isValid = true;
+      
+      // Check each constraint
+      for (let i = 0; i < constraints.length; i++) {
+        const constraint = constraints[i];
+        const candidateLetter = candidate.word[i];
+        
+        console.log(`  - Constraint ${i}: position ${constraint.position.row},${constraint.position.col}, letter "${candidateLetter}"`);
+        
+        // Check if this letter creates a valid partial word
+        const isValidPartial = await checkPartialWordValidity(
+          constraint.pattern,
+          candidateLetter,
+          constraint.position,
+          constraint.direction,
+          language,
+          pool
+        );
+        
+        if (!isValidPartial) {
+          console.log(`    ❌ Invalid partial word for constraint ${i}`);
+          isValid = false;
+          break;
+        } else {
+          console.log(`    ✅ Valid partial word for constraint ${i}`);
+        }
+      }
+      
+      if (isValid) {
+        validSuggestions.push(candidate);
+        console.log(`✅ Candidate "${candidate.word}" is valid`);
+      } else {
+        console.log(`❌ Candidate "${candidate.word}" is invalid`);
+      }
+      
+      if (validSuggestions.length >= limit) {
+        break;
+      }
     }
   }
   
@@ -643,6 +735,71 @@ async function findConstrainedSuggestions(
   console.log('🔍 === END FINDING CONSTRAINED SUGGESTIONS ===\n');
   
   return validSuggestions.slice(0, limit);
+}
+
+// Helper function to get intersecting word at a position with a candidate letter
+async function getIntersectingWord(
+  grid: any[][],
+  position: {row: number, col: number},
+  direction: 'horizontal' | 'vertical',
+  candidateLetter: string
+): Promise<string> {
+  const word: string[] = [];
+  
+  if (direction === 'horizontal') {
+    // Find start of horizontal word
+    let col = position.col;
+    while (col > 0 && grid[position.row] && grid[position.row][col - 1] && grid[position.row][col - 1].type === 'letter') {
+      col--;
+    }
+    
+    // Build word going right
+    while (col < grid[position.row].length && grid[position.row] && grid[position.row][col] && grid[position.row][col].type === 'letter') {
+      if (col === position.col) {
+        word.push(candidateLetter);
+      } else {
+        const cell = grid[position.row][col];
+        word.push(cell.value || '');
+      }
+      col++;
+    }
+  } else {
+    // Find start of vertical word
+    let row = position.row;
+    while (row > 0 && grid[row - 1] && grid[row - 1][position.col] && grid[row - 1][position.col].type === 'letter') {
+      row--;
+    }
+    
+    // Build word going down
+    while (row < grid.length && grid[row] && grid[row][position.col] && grid[row][position.col].type === 'letter') {
+      if (row === position.row) {
+        word.push(candidateLetter);
+      } else {
+        const cell = grid[row][position.col];
+        word.push(cell.value || '');
+      }
+      row++;
+    }
+  }
+  
+  return word.join('');
+}
+
+// Helper function to check if a word exists in the database
+async function checkWordExists(word: string, language: string, pool: any): Promise<boolean> {
+  if (!word || word.length < 2) return true; // Skip validation for very short words
+  
+  const sql = `
+    SELECT COUNT(*) as count
+    FROM words 
+    WHERE language = ? AND word = ?
+  `;
+  
+  const [rows] = await pool.query(sql, [language, word]);
+  const result = rows as any[];
+  const count = result[0].count;
+  
+  return count > 0;
 }
 
 // Helper function to check if a partial word is valid

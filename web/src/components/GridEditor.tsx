@@ -65,6 +65,10 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
   const [suggestionPosition, setSuggestionPosition] = useState<{ row: number; col: number } | null>(null);
   const [currentPattern, setCurrentPattern] = useState<string>('');
   const [isLoadingSuggestions, setIsLoadingSuggestions] = useState<boolean>(false);
+  
+  // Cell selection state for word suggestions
+  const [selectedCellsForSuggestions, setSelectedCellsForSuggestions] = useState<Array<{row: number, col: number}>>([]);
+  const [isSelectionMode, setIsSelectionMode] = useState<boolean>(false);
 
   // Word validation state
   const [wordValidation, setWordValidation] = useState<Map<string, {
@@ -584,73 +588,183 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     updateSuggestionsForCell(row, col, grid);
   };
 
+  // Handle suggestion cell selection
+  const toggleSuggestionCellSelection = (row: number, col: number) => {
+    const cell = grid[row][col];
+    if (cell.type === 'letter') {
+      const cellPos = { row, col };
+      const isSelected = selectedCellsForSuggestions.some(pos => pos.row === row && pos.col === col);
+      
+      if (isSelected) {
+        setSelectedCellsForSuggestions(prev => prev.filter(pos => !(pos.row === row && pos.col === col)));
+      } else {
+        setSelectedCellsForSuggestions(prev => [...prev, cellPos]);
+      }
+    }
+  };
+
+  // Clear suggestion cell selection
+  const clearSuggestionCellSelection = () => {
+    setSelectedCellsForSuggestions([]);
+  };
+
+  // Get suggestions for selected cells
+  const getSuggestionsForSelectedCells = async () => {
+    if (selectedCellsForSuggestions.length === 0) {
+      console.log('No cells selected for suggestions');
+      return;
+    }
+
+    console.log('Getting suggestions for selected cells:', selectedCellsForSuggestions);
+    
+    // Sort cells by position to create a pattern
+    const sortedCells = [...selectedCellsForSuggestions].sort((a, b) => {
+      if (a.row !== b.row) return a.row - b.row;
+      return a.col - b.col;
+    });
+
+    // Create pattern from selected cells
+    const pattern = sortedCells.map(pos => {
+      const cell = grid[pos.row][pos.col];
+      return cell.value || '?';
+    }).join('');
+
+    console.log('Generated pattern from selected cells:', pattern);
+
+    if (pattern.length < 2) {
+      console.log('Pattern too short for suggestions');
+      return;
+    }
+
+    // Determine direction based on cell arrangement
+    const isHorizontal = sortedCells.every((cell, index) => 
+      index === 0 || cell.row === sortedCells[0].row
+    );
+    const direction = isHorizontal ? 'horizontal' : 'vertical';
+
+    console.log('Direction:', direction);
+
+    // Set up suggestion state
+    setCurrentPattern(pattern);
+    setSuggestionPosition(sortedCells[0]);
+    setShowSuggestions(true);
+    setIsLoadingSuggestions(true);
+
+    // Call the API with selected cells
+    try {
+      const url = `http://localhost:3001/api/words/suggestions/contextual`;
+      const requestBody = {
+        grid: grid,
+        targetPosition: sortedCells[0],
+        direction: direction,
+        language: 'sv',
+        limit: 20,
+        selectedCells: sortedCells // Pass the selected cells
+      };
+
+      console.log('📤 Request body:', JSON.stringify(requestBody, null, 2));
+
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(requestBody)
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        console.log('📊 Response data:', data);
+        setSuggestions(data.suggestions || []);
+      } else {
+        console.error('❌ Response not OK:', response.status, response.statusText);
+        setSuggestions([]);
+      }
+    } catch (error) {
+      console.error('❌ Fetch error:', error);
+      setSuggestions([]);
+    } finally {
+      setIsLoadingSuggestions(false);
+    }
+  };
+
+
   // Apply a suggested word to the grid
   const applySuggestedWord = (suggestedWord: string) => {
     console.log('\n🎯 === APPLYING SUGGESTED WORD ===');
     console.log('📝 Suggested word:', suggestedWord);
-    console.log('📍 Suggestion position:', suggestionPosition);
-    console.log('🔤 Current pattern:', currentPattern);
+    console.log('📍 Selected cells:', selectedCellsForSuggestions);
     
-    if (!suggestionPosition) {
-      console.log('❌ No suggestion position available');
+    if (selectedCellsForSuggestions.length === 0) {
+      console.log('❌ No selected cells available');
       return;
     }
     
-    const { row, col } = suggestionPosition;
-    console.log('🎯 Position:', { row, col });
-    
-    const horizontalPattern = detectWordPattern(row, col, 'horizontal', grid);
-    const verticalPattern = detectWordPattern(row, col, 'vertical', grid);
-    
-    console.log('🔍 Patterns detected:', {
-      horizontal: horizontalPattern,
-      vertical: verticalPattern
+    // Sort cells by position to ensure correct order
+    const sortedCells = [...selectedCellsForSuggestions].sort((a, b) => {
+      if (a.row !== b.row) return a.row - b.row;
+      return a.col - b.col;
     });
     
-    // Choose the pattern that matches our current pattern
-    const bestPattern = horizontalPattern.pattern === currentPattern ? horizontalPattern : verticalPattern;
-    console.log('✅ Best pattern selected:', bestPattern);
+    console.log('📋 Sorted cells:', sortedCells);
+    console.log('✅ Word already validated by backend, applying suggestion...');
     
-    if (bestPattern.positions.length === suggestedWord.length) {
-      console.log('✅ Pattern length matches word length, applying...');
-      const newGrid = [...grid];
+    const newGrid = [...grid];
+    
+    // Apply the word to the selected cells
+    for (let i = 0; i < suggestedWord.length && i < sortedCells.length; i++) {
+      const letter = suggestedWord[i];
+      const cellPos = sortedCells[i];
       
-      // Apply the word to the grid
-      suggestedWord.split('').forEach((letter, index) => {
-        const pos = bestPattern.positions[index];
-        if (pos && newGrid[pos.row] && newGrid[pos.row][pos.col] && newGrid[pos.row][pos.col].type === 'letter') {
-          console.log(`📝 Setting ${pos.row},${pos.col} to "${letter}"`);
-          newGrid[pos.row][pos.col] = {
-            ...newGrid[pos.row][pos.col],
+      if (cellPos.row < newGrid.length && cellPos.col < newGrid[cellPos.row].length) {
+        if (newGrid[cellPos.row][cellPos.col].type === 'letter') {
+          newGrid[cellPos.row][cellPos.col] = {
+            type: 'letter',
             value: letter.toUpperCase()
           };
+          console.log(`✅ Applied "${letter}" to cell (${cellPos.row}, ${cellPos.col})`);
         }
-      });
-      
-      onGridChange(newGrid);
-      
-      // Recalculate clues
-      const updatedClues = calculateAnswerSequences(newGrid);
-      if (onCluesUpdate) {
-        onCluesUpdate(updatedClues);
       }
-      
-      console.log('✅ Word applied successfully');
-    } else {
-      console.log('❌ Pattern length does not match word length', {
-        patternLength: bestPattern.positions.length,
-        wordLength: suggestedWord.length
-      });
     }
     
-    // Close suggestions
-    setShowSuggestions(false);
+    onGridChange(newGrid);
+    
+    // Recalculate clues
+    const updatedClues = calculateAnswerSequences(newGrid);
+    if (onCluesUpdate) {
+      onCluesUpdate(updatedClues);
+    }
+    
+    // Clear suggestions and selection
     setSuggestions([]);
+    setShowSuggestions(false);
     setSuggestionPosition(null);
+    setSelectedCellsForSuggestions([]);
+    setIsSelectionMode(false);
+    
+    console.log('✅ Word applied successfully to selected cells');
     console.log('🎯 === END APPLYING SUGGESTED WORD ===\n');
   };
 
   const handleCellClick = (row: number, col: number, event?: React.MouseEvent) => {
+    // Handle suggestion cell selection mode
+    if (isSelectionMode) {
+      const cell = grid[row][col];
+      if (cell.type === 'letter') {
+        const cellPos = { row, col };
+        const isSelected = selectedCellsForSuggestions.some(pos => pos.row === row && pos.col === col);
+        
+        if (isSelected) {
+          // Remove from selection
+          setSelectedCellsForSuggestions(prev => prev.filter(pos => !(pos.row === row && pos.col === col)));
+        } else {
+          // Add to selection
+          setSelectedCellsForSuggestions(prev => [...prev, cellPos]);
+        }
+      }
+      return; // Don't do normal cell selection in suggestion mode
+    }
+    
     // Handle multi-select mode
     if (isMultiSelectMode) {
       handleCellSelection(row, col);
@@ -1693,6 +1807,14 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
           >
             {isMultiSelectMode ? '🔗 Multi-Select Active' : '🔗 Multi-Select'}
           </button>
+          
+          <button 
+            className={`btn ${isSelectionMode ? 'btn-warning' : 'btn-secondary'}`}
+            onClick={() => setIsSelectionMode(!isSelectionMode)}
+            style={{ marginLeft: '10px' }}
+          >
+            {isSelectionMode ? '🎯 Select Cells Active' : '🎯 Select Cells'}
+          </button>
         </div>
 
         <div className="control-group">
@@ -1939,7 +2061,7 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
               {row.map((cell, colIndex) => (
                 <div
                   key={`${rowIndex}-${colIndex}`}
-                  className={`grid-cell ${cell.type} ${selectedCell?.row === rowIndex && selectedCell?.col === colIndex ? 'selected' : ''} ${isAnswerCell(rowIndex, colIndex) ? 'answer-cell' : ''} ${cell.type === 'clue' && getConnectedClueCells(rowIndex, colIndex).some(c => c.type === 'clue-extension') ? 'has-extensions' : ''} ${selectedClueCells.some(selected => selected.row === rowIndex && selected.col === colIndex) ? 'multi-selected' : ''}`}
+                  className={`grid-cell ${cell.type} ${selectedCell?.row === rowIndex && selectedCell?.col === colIndex ? 'selected' : ''} ${isAnswerCell(rowIndex, colIndex) ? 'answer-cell' : ''} ${cell.type === 'clue' && getConnectedClueCells(rowIndex, colIndex).some(c => c.type === 'clue-extension') ? 'has-extensions' : ''} ${selectedClueCells.some(selected => selected.row === rowIndex && selected.col === colIndex) ? 'multi-selected' : ''} ${selectedCellsForSuggestions.some(selected => selected.row === rowIndex && selected.col === colIndex) ? 'suggestion-selected' : ''}`}
                   onClick={(e) => handleCellClick(rowIndex, colIndex, e)}
                   onContextMenu={(e) => handleCellRightClick(e, rowIndex, colIndex)}
                   data-row={rowIndex}
@@ -2315,6 +2437,33 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
               onClick={() => {
                 setIsMultiSelectMode(false);
                 setSelectedClueCells([]);
+              }}
+            >
+              ✗ Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      
+      {/* Suggestion Cell Selection Controls */}
+      {isSelectionMode && (
+        <div className="multi-select-controls">
+          <div className="multi-select-info">
+            <strong>Cell Selection Mode:</strong> Click on letter cells to select them for word suggestions
+          </div>
+          <div className="multi-select-actions">
+            <button 
+              className="btn btn-primary"
+              onClick={getSuggestionsForSelectedCells}
+              disabled={selectedCellsForSuggestions.length < 2}
+            >
+              🎯 Get Suggestions ({selectedCellsForSuggestions.length} cells)
+            </button>
+            <button 
+              className="btn btn-secondary"
+              onClick={() => {
+                setIsSelectionMode(false);
+                setSelectedCellsForSuggestions([]);
               }}
             >
               ✗ Cancel

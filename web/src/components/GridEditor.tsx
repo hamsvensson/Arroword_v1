@@ -881,12 +881,16 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
 
   // Get suggestions for selected cells
   const getSuggestionsForSelectedCells = async () => {
+    console.log('🎯 getSuggestionsForSelectedCells called');
+    console.log('🎯 selectedCellsForSuggestions:', selectedCellsForSuggestions);
+    console.log('🎯 selectedCellsForSuggestions.length:', selectedCellsForSuggestions.length);
+    
     if (selectedCellsForSuggestions.length === 0) {
-      console.log('No cells selected for suggestions');
+      console.log('❌ No cells selected for suggestions');
       return;
     }
 
-    console.log('Getting suggestions for selected cells:', selectedCellsForSuggestions);
+    console.log('✅ Getting suggestions for selected cells:', selectedCellsForSuggestions);
     
     // Sort cells by position to create a pattern
     const sortedCells = [...selectedCellsForSuggestions].sort((a, b) => {
@@ -923,30 +927,25 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
 
     // Call the API with selected cells
     try {
-      const url = `http://localhost:3001/api/words/suggestions/contextual`;
-      const requestBody = {
-        grid: grid,
-        targetPosition: sortedCells[0],
-        direction: direction,
-        language: 'sv',
-        limit: 20,
-        selectedCells: sortedCells // Pass the selected cells
-      };
-
-      console.log('📤 Request body:', JSON.stringify(requestBody, null, 2));
+      // Use the simpler suggestions endpoint that we know works
+      const url = `http://localhost:3001/api/words/suggestions?pattern=${encodeURIComponent(pattern)}&limit=20`;
+      
+      console.log('📤 Request URL:', url);
+      console.log('📤 Pattern:', pattern);
 
       const response = await fetch(url, {
-        method: 'POST',
+        method: 'GET',
         headers: {
           'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(requestBody)
+        }
       });
 
       if (response.ok) {
         const data = await response.json();
         console.log('📊 Response data:', data);
+        console.log('📊 Suggestions received:', data.suggestions?.length || 0);
         setSuggestions(data.suggestions || []);
+        console.log('📊 Suggestions state updated');
       } else {
         console.error('❌ Response not OK:', response.status, response.statusText);
         setSuggestions([]);
@@ -956,6 +955,9 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
       setSuggestions([]);
     } finally {
       setIsLoadingSuggestions(false);
+      console.log('📊 Final state - isLoadingSuggestions:', false);
+      console.log('📊 Final state - suggestions.length:', suggestions.length);
+      console.log('📊 Final state - showSuggestions:', showSuggestions);
     }
   };
 
@@ -1020,16 +1022,21 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
   const handleCellClick = (row: number, col: number, event?: React.MouseEvent) => {
     // Handle suggestion cell selection mode
     if (isSelectionMode) {
+      console.log('🎯 Cell clicked in selection mode:', row, col);
       const cell = grid[row][col];
+      console.log('🎯 Cell type:', cell.type, 'Cell value:', cell.value);
       if (cell.type === 'letter') {
         const cellPos = { row, col };
         const isSelected = selectedCellsForSuggestions.some(pos => pos.row === row && pos.col === col);
+        console.log('🎯 Cell already selected:', isSelected);
         
         if (isSelected) {
           // Remove from selection
+          console.log('🎯 Removing cell from selection');
           setSelectedCellsForSuggestions(prev => prev.filter(pos => !(pos.row === row && pos.col === col)));
         } else {
           // Add to selection
+          console.log('🎯 Adding cell to selection');
           setSelectedCellsForSuggestions(prev => [...prev, cellPos]);
         }
       }
@@ -2862,7 +2869,11 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
           <div className="multi-select-actions">
             <button 
               className="btn btn-primary"
-              onClick={getSuggestionsForSelectedCells}
+              onClick={() => {
+                console.log('🎯 Button clicked! selectedCellsForSuggestions:', selectedCellsForSuggestions);
+                alert(`Button clicked! Selected cells: ${selectedCellsForSuggestions.length}`);
+                getSuggestionsForSelectedCells();
+              }}
               disabled={selectedCellsForSuggestions.length < 2}
             >
               🎯 Get Suggestions ({selectedCellsForSuggestions.length} cells)

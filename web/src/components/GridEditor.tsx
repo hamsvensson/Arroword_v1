@@ -87,6 +87,13 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
   }>>(new Map());
   const [isValidating, setIsValidating] = useState<boolean>(false);
   const [forceUpdate, setForceUpdate] = useState<number>(0);
+  const [wordList, setWordList] = useState<Array<{
+    word: string;
+    direction: 'horizontal' | 'vertical';
+    startRow: number;
+    startCol: number;
+    valid: boolean | null;
+  }>>([]);
 
   // Trigger validation when grid changes
   useEffect(() => {
@@ -230,6 +237,88 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
         reason: 'Validation error'
       };
     }
+  };
+
+  // Extract all words from the grid
+  const extractAllWords = (currentGrid: GridCell[][], validationMap: Map<string, any>) => {
+    const words: Array<{
+      word: string;
+      direction: 'horizontal' | 'vertical';
+      startRow: number;
+      startCol: number;
+      valid: boolean | null;
+    }> = [];
+    
+    const processedCells = new Set<string>();
+    
+    // Find horizontal words
+    for (let row = 0; row < currentGrid.length; row++) {
+      for (let col = 0; col < currentGrid[row].length; col++) {
+        const cell = currentGrid[row][col];
+        const cellKey = `${row}-${col}`;
+        
+        if (cell.type === 'letter' && cell.value && cell.value.trim() && !processedCells.has(cellKey)) {
+          const pattern = detectWordPattern(row, col, 'horizontal', currentGrid);
+          
+          if (pattern.pattern.length >= 2) {
+            // Mark all cells in this word as processed
+            pattern.positions.forEach(pos => {
+              processedCells.add(`${pos.row}-${pos.col}`);
+            });
+            
+            // Get validation status for this word from the validation map
+            const key = `${row}-${col}`;
+            const validation = validationMap.get(key);
+            const isValid = validation?.horizontal?.valid || null;
+            
+            words.push({
+              word: pattern.pattern,
+              direction: 'horizontal',
+              startRow: row,
+              startCol: pattern.positions[0].col,
+              valid: isValid
+            });
+          }
+        }
+      }
+    }
+    
+    // Reset processed cells for vertical words
+    processedCells.clear();
+    
+    // Find vertical words
+    for (let row = 0; row < currentGrid.length; row++) {
+      for (let col = 0; col < currentGrid[row].length; col++) {
+        const cell = currentGrid[row][col];
+        const cellKey = `${row}-${col}`;
+        
+        if (cell.type === 'letter' && cell.value && cell.value.trim() && !processedCells.has(cellKey)) {
+          const pattern = detectWordPattern(row, col, 'vertical', currentGrid);
+          
+          if (pattern.pattern.length >= 2) {
+            // Mark all cells in this word as processed
+            pattern.positions.forEach(pos => {
+              processedCells.add(`${pos.row}-${pos.col}`);
+            });
+            
+            // Get validation status for this word from the validation map
+            const key = `${row}-${col}`;
+            const validation = validationMap.get(key);
+            const isValid = validation?.vertical?.valid || null;
+            
+            words.push({
+              word: pattern.pattern,
+              direction: 'vertical',
+              startRow: pattern.positions[0].row,
+              startCol: col,
+              valid: isValid
+            });
+          }
+        }
+      }
+    }
+    
+    return words;
   };
 
   // Find all continuous letter sequences in the grid
@@ -479,6 +568,10 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
       
       console.log('📝 Dual validation results:', validationMap);
       setWordValidation(new Map(validationMap)); // Force new Map instance to trigger re-render
+      
+      // Update word list
+      const words = extractAllWords(currentGrid, validationMap);
+      setWordList(words);
       
       // Force a re-render by updating a dummy state
       setForceUpdate(prev => prev + 1);
@@ -2460,6 +2553,57 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
               </div>
             )}
           </div>
+        </div>
+      </div>
+
+      {/* Word List Display */}
+      <div className="word-list-panel">
+        <h4>Words on Grid</h4>
+        <div className="word-list-content">
+          {wordList.length === 0 ? (
+            <div className="no-words">
+              <p>No words found yet.</p>
+              <p>Add letters to the grid to see words here.</p>
+            </div>
+          ) : (
+            <div className="words-list">
+              <div className="words-section">
+                <h5>Horizontal Words ({wordList.filter(w => w.direction === 'horizontal').length})</h5>
+                <div className="words-grid">
+                  {wordList
+                    .filter(word => word.direction === 'horizontal')
+                    .sort((a, b) => a.word.localeCompare(b.word))
+                    .map((word, index) => (
+                      <div key={`h-${index}`} className={`word-item ${word.valid === true ? 'valid' : word.valid === false ? 'invalid' : 'unknown'}`}>
+                        <span className="word-text">{word.word}</span>
+                        <span className="word-position">({word.startRow + 1},{word.startCol + 1})</span>
+                        <span className="word-status">
+                          {word.valid === true ? '✓' : word.valid === false ? '✗' : '?'}
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              </div>
+              
+              <div className="words-section">
+                <h5>Vertical Words ({wordList.filter(w => w.direction === 'vertical').length})</h5>
+                <div className="words-grid">
+                  {wordList
+                    .filter(word => word.direction === 'vertical')
+                    .sort((a, b) => a.word.localeCompare(b.word))
+                    .map((word, index) => (
+                      <div key={`v-${index}`} className={`word-item ${word.valid === true ? 'valid' : word.valid === false ? 'invalid' : 'unknown'}`}>
+                        <span className="word-text">{word.word}</span>
+                        <span className="word-position">({word.startRow + 1},{word.startCol + 1})</span>
+                        <span className="word-status">
+                          {word.valid === true ? '✓' : word.valid === false ? '✗' : '?'}
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 

@@ -1030,10 +1030,28 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
   const handleCellInput = (row: number, col: number, value: string) => {
     const newGrid = [...grid];
     if (cellType === 'letter') {
-      newGrid[row][col] = {
-        type: 'letter',
-        value: value.toUpperCase()
-      };
+      // Only allow single letters, no spaces or empty strings
+      const trimmedValue = value.trim().toUpperCase();
+      if (trimmedValue.length > 1) {
+        // If more than one character, take only the first one
+        const singleChar = trimmedValue.charAt(0);
+        newGrid[row][col] = {
+          type: 'letter',
+          value: singleChar
+        };
+      } else if (trimmedValue.length === 1) {
+        // Single character - allow it
+        newGrid[row][col] = {
+          type: 'letter',
+          value: trimmedValue
+        };
+      } else {
+        // Empty string or just spaces - clear the cell
+        newGrid[row][col] = {
+          type: 'letter',
+          value: ''
+        };
+      }
       
       // Trigger word validation
       validateAllWords(newGrid);
@@ -1089,6 +1107,12 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
 
   const handleCellKeyDown = (row: number, col: number, e: React.KeyboardEvent) => {
     console.log('Key pressed:', e.key, 'on cell:', row, col, 'type:', grid[row][col].type);
+    
+    // Prevent spaces from being entered
+    if (e.key === ' ' || e.key === 'Space') {
+      e.preventDefault();
+      return;
+    }
     
     if (e.key === 'Backspace' || e.key === 'Delete') {
       const cell = grid[row][col];
@@ -2271,6 +2295,8 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
                         <div className="validation-indicator">
                           {(() => {
                             const validation = getCellValidationStatus(rowIndex, colIndex);
+                            
+                            
                             if (validation) {
                               const { horizontal, vertical } = validation;
                               

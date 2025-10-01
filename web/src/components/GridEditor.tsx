@@ -103,7 +103,12 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
       }
     }
     
-    validateAllWords(grid);
+    // Add a small delay to prevent rapid successive calls
+    const timeoutId = setTimeout(() => {
+      validateAllWords(grid);
+    }, 100);
+    
+    return () => clearTimeout(timeoutId);
   }, [grid]);
 
   // Detect word pattern for suggestions
@@ -117,7 +122,8 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
       return {
         pattern: '',
         positions: [],
-        hasEmptyCells: false
+        hasEmptyCells: false,
+        isComplete: false
       };
     }
     
@@ -126,7 +132,8 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
       return {
         pattern: '',
         positions: [],
-        hasEmptyCells: false
+        hasEmptyCells: false,
+        isComplete: false
       };
     }
     
@@ -137,10 +144,10 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
         currentCol--;
       }
       
-      // Build pattern going right
-      while (currentCol < currentGrid[startRow].length && currentGrid[startRow] && currentGrid[startRow][currentCol] && currentGrid[startRow][currentCol].type === 'letter') {
+      // Build pattern going right - stop at empty cells (they act as word separators)
+      while (currentCol < currentGrid[startRow].length && currentGrid[startRow] && currentGrid[startRow][currentCol] && currentGrid[startRow][currentCol].type === 'letter' && currentGrid[startRow][currentCol].value && currentGrid[startRow][currentCol].value.trim()) {
         const cell = currentGrid[startRow][currentCol];
-        pattern.push(cell.value || '?');
+        pattern.push(cell.value);
         positions.push({ row: startRow, col: currentCol });
         currentCol++;
       }
@@ -151,19 +158,24 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
         currentRow--;
       }
       
-      // Build pattern going down
-      while (currentRow < currentGrid.length && currentGrid[currentRow] && currentGrid[currentRow][startCol] && currentGrid[currentRow][startCol].type === 'letter') {
+      // Build pattern going down - stop at empty cells (they act as word separators)
+      while (currentRow < currentGrid.length && currentGrid[currentRow] && currentGrid[currentRow][startCol] && currentGrid[currentRow][startCol].type === 'letter' && currentGrid[currentRow][startCol].value && currentGrid[currentRow][startCol].value.trim()) {
         const cell = currentGrid[currentRow][startCol];
-        pattern.push(cell.value || '?');
+        pattern.push(cell.value);
         positions.push({ row: currentRow, col: startCol });
         currentRow++;
       }
     }
     
+    // Since we stop at empty cells, there are no gaps in the pattern
+    const hasEmptyCells = false;
+    const isComplete = pattern.length >= 2;
+    
     return {
       pattern: pattern.join(''),
       positions,
-      hasEmptyCells: pattern.includes('?')
+      hasEmptyCells,
+      isComplete
     };
   };
 
@@ -306,19 +318,20 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
 
   // Validate both horizontal and vertical words at each cell position
   const validateAllWords = async (currentGrid: GridCell[][]) => {
-    console.log('\n✅ === VALIDATING ALL WORDS (DUAL VALIDATION) ===');
+    const timestamp = new Date().toISOString();
+    console.log(`\n✅ === VALIDATING ALL WORDS (DUAL VALIDATION) - ${timestamp} ===`);
     setIsValidating(true);
     
     try {
       const validationMap = new Map<string, {
         horizontal: {
-          valid: boolean;
+          valid: boolean | null;
           word: string;
           wordData?: any;
           reason: string;
         };
         vertical: {
-          valid: boolean;
+          valid: boolean | null;
           word: string;
           wordData?: any;
           reason: string;
@@ -374,15 +387,15 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
             
             console.log(`🔍 Cell (${row}, ${col}): H="${horizontalWord}", V="${verticalWord}"`);
             
-            // Validate horizontal word (only if complete - no question marks)
-            const horizontalValidation = horizontalWord.length >= 2 && !horizontalWord.includes('?')
+            // Validate horizontal word (always validate, but handle incomplete words differently)
+            const horizontalValidation = horizontalWord.length >= 2
               ? await validateWord(horizontalWord)
-              : { valid: null, word: horizontalWord, reason: horizontalWord.includes('?') ? 'Incomplete word' : 'Word too short' };
+              : { valid: null, word: horizontalWord, reason: 'Word too short' };
             
-            // Validate vertical word (only if complete - no question marks)
-            const verticalValidation = verticalWord.length >= 2 && !verticalWord.includes('?')
+            // Validate vertical word (always validate, but handle incomplete words differently)
+            const verticalValidation = verticalWord.length >= 2
               ? await validateWord(verticalWord)
-              : { valid: null, word: verticalWord, reason: verticalWord.includes('?') ? 'Incomplete word' : 'Word too short' };
+              : { valid: null, word: verticalWord, reason: 'Word too short' };
             
             // Log validation results for debugging
             console.log(`🔍 Cell (${row}, ${col}) validation results:`, {
@@ -400,6 +413,22 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
               });
             }
             
+            // Special debugging for IAKTTA
+            if (horizontalWord === 'IAKTTA' || verticalWord === 'IAKTTA') {
+              console.log(`🚨 IAKTTA DETECTED at (${row}, ${col}):`, {
+                horizontalWord,
+                verticalWord,
+                horizontalPattern,
+                verticalPattern,
+                horizontalValidation,
+                verticalValidation,
+                horizontalIsComplete: horizontalPattern.isComplete,
+                verticalIsComplete: verticalPattern.isComplete,
+                horizontalHasEmptyCells: horizontalPattern.hasEmptyCells,
+                verticalHasEmptyCells: verticalPattern.hasEmptyCells
+              });
+            }
+            
             // Debug all validations for debugging
             if (horizontalWord.length >= 7 || verticalWord.length >= 7) {
               console.log(`🔍 LONG WORD VALIDATION at (${row}, ${col}):`, {
@@ -408,10 +437,37 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
               });
             }
             
+            // Since we stop at empty cells, we can always show validation results
+            const finalHorizontalValid = horizontalValidation.valid;
+            const finalVerticalValid = verticalValidation.valid;
+            
             validationMap.set(key, {
-              horizontal: horizontalValidation,
-              vertical: verticalValidation
+              horizontal: {
+                valid: finalHorizontalValid,
+                word: horizontalValidation.word,
+                wordData: horizontalValidation.wordData,
+                reason: horizontalValidation.reason
+              },
+              vertical: {
+                valid: finalVerticalValid,
+                word: verticalValidation.word,
+                wordData: verticalValidation.wordData,
+                reason: verticalValidation.reason
+              }
             });
+            
+            // Debug IAKTTA validation mapping
+            if (horizontalWord === 'IAKTTA' || verticalWord === 'IAKTTA') {
+              console.log(`🚨 IAKTTA VALIDATION MAPPING at (${row}, ${col}):`, {
+                originalHorizontalValid: horizontalValidation.valid,
+                finalHorizontalValid,
+                originalVerticalValid: verticalValidation.valid,
+                finalVerticalValid,
+                horizontalWord,
+                verticalWord,
+                key
+              });
+            }
             
             console.log(`📊 Cell (${row}, ${col}) validation:`, {
               horizontal: horizontalValidation,
@@ -2221,6 +2277,15 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
                               // Debug KRYOLAN validation display
                               if (horizontal.word === 'KRYOLAN' || vertical.word === 'KRYOLAN') {
                                 console.log(`🚨 KRYOLAN UI RENDER at (${rowIndex}, ${colIndex}):`, {
+                                  horizontal,
+                                  vertical,
+                                  cellValue: cell.value
+                                });
+                              }
+                              
+                              // Debug IAKTTA validation display
+                              if (horizontal.word === 'IAKTTA' || vertical.word === 'IAKTTA') {
+                                console.log(`🚨 IAKTTA UI RENDER at (${rowIndex}, ${colIndex}):`, {
                                   horizontal,
                                   vertical,
                                   cellValue: cell.value

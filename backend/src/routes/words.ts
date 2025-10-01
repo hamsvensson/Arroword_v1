@@ -300,6 +300,11 @@ router.post('/suggestions/contextual', async (req, res) => {
     // Generate pattern for the target word
     const targetPattern = generateTargetPattern(grid, targetPosition, direction);
     console.log('🎯 Target pattern:', targetPattern);
+    console.log('🎯 Target pattern details:', {
+      pattern: targetPattern.pattern,
+      length: targetPattern.length,
+      positions: targetPattern.positions
+    });
     
     if (!targetPattern) {
       console.log('❌ Could not generate target pattern');
@@ -478,21 +483,69 @@ function getWordPattern(grid: any[][], pos: {row: number, col: number}, directio
   };
 }
 
-// Helper function to generate target pattern
+// Helper function to generate target pattern (similar to frontend detectWordPattern)
 function generateTargetPattern(grid: any[][], targetPosition: {row: number, col: number}, direction: 'horizontal' | 'vertical') {
-  const positions = getWordPositions(grid, targetPosition, direction);
-  const pattern: string[] = [];
+  console.log(`\n🔍 === GENERATING TARGET PATTERN ===`);
+  console.log(`📍 Target position:`, targetPosition);
+  console.log(`📐 Direction:`, direction);
   
-  for (const pos of positions) {
-    const cell = grid[pos.row][pos.col];
-    pattern.push(cell.value || '?');
+  const pattern: string[] = [];
+  const positions: {row: number, col: number}[] = [];
+  
+  if (direction === 'horizontal') {
+    // Find the start of the word (go left until we hit a boundary or non-letter cell)
+    let currentCol = targetPosition.col;
+    console.log(`🔍 Starting from column ${currentCol}, going left...`);
+    
+    while (currentCol > 0 && grid[targetPosition.row] && grid[targetPosition.row][currentCol - 1] && grid[targetPosition.row][currentCol - 1].type === 'letter') {
+      currentCol--;
+      console.log(`  ← Moved to column ${currentCol}`);
+    }
+    
+    console.log(`🎯 Found word start at column ${currentCol}`);
+    
+    // Build pattern going right, but stop at the first non-letter cell
+    while (currentCol < grid[targetPosition.row].length && grid[targetPosition.row] && grid[targetPosition.row][currentCol] && grid[targetPosition.row][currentCol].type === 'letter') {
+      const cell = grid[targetPosition.row][currentCol];
+      const letter = cell.value || '?';
+      pattern.push(letter);
+      positions.push({ row: targetPosition.row, col: currentCol });
+      console.log(`  → Column ${currentCol}: "${letter}" (type: ${cell.type})`);
+      currentCol++;
+    }
+  } else {
+    // Find the start of the word (go up until we hit a boundary or non-letter cell)
+    let currentRow = targetPosition.row;
+    console.log(`🔍 Starting from row ${currentRow}, going up...`);
+    
+    while (currentRow > 0 && grid[currentRow - 1] && grid[currentRow - 1][targetPosition.col] && grid[currentRow - 1][targetPosition.col].type === 'letter') {
+      currentRow--;
+      console.log(`  ↑ Moved to row ${currentRow}`);
+    }
+    
+    console.log(`🎯 Found word start at row ${currentRow}`);
+    
+    // Build pattern going down
+    while (currentRow < grid.length && grid[currentRow] && grid[currentRow][targetPosition.col] && grid[currentRow][targetPosition.col].type === 'letter') {
+      const cell = grid[currentRow][targetPosition.col];
+      const letter = cell.value || '?';
+      pattern.push(letter);
+      positions.push({ row: currentRow, col: targetPosition.col });
+      console.log(`  ↓ Row ${currentRow}: "${letter}" (type: ${cell.type})`);
+      currentRow++;
+    }
   }
   
-  return {
+  const result = {
     pattern: pattern.join(''),
     positions,
     length: pattern.length
   };
+  
+  console.log(`📊 Generated pattern:`, result);
+  console.log(`🔍 === END GENERATING TARGET PATTERN ===\n`);
+  
+  return result;
 }
 
 // Helper function to find suggestions that satisfy all constraints
@@ -510,6 +563,7 @@ async function findConstrainedSuggestions(
   
   // First, get all words matching the target pattern
   const patternInfo = parsePattern(targetPattern.pattern);
+  console.log('🔍 Pattern parsing result:', patternInfo);
   if (!patternInfo) {
     console.log('❌ Invalid target pattern');
     return [];

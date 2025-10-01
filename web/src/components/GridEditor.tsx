@@ -381,16 +381,20 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     setIsLoadingSuggestions(true);
     
     const { row, col } = suggestionPosition;
+    
+    // Use the pattern that was passed to this function instead of regenerating it
+    const direction = typingDirection;
+    
+    // We still need to detect patterns for the API call, but we'll use the passed pattern for display
     const horizontalPattern = detectWordPattern(row, col, 'horizontal', grid);
     const verticalPattern = detectWordPattern(row, col, 'vertical', grid);
-    
-    // Use typing direction to determine which pattern to prioritize
-    const direction = typingDirection;
     const bestPattern = typingDirection === 'horizontal' ? horizontalPattern : verticalPattern;
     
     console.log('📍 Suggestion position:', { row, col });
     console.log('📐 Direction:', direction);
     console.log('🎯 Best pattern:', bestPattern);
+    console.log('🔍 Horizontal pattern:', horizontalPattern);
+    console.log('🔍 Vertical pattern:', verticalPattern);
     
     const url = `http://localhost:3001/api/words/suggestions/contextual`;
     console.log('🌐 API URL:', url);
@@ -404,6 +408,15 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     };
     
     console.log('📤 Request body:', JSON.stringify(requestBody, null, 2));
+    console.log('🔍 Grid around target position:');
+    for (let r = Math.max(0, row - 1); r <= Math.min(grid.length - 1, row + 1); r++) {
+      const rowData = [];
+      for (let c = Math.max(0, col - 2); c <= Math.min(grid[r].length - 1, col + 5); c++) {
+        const cell = grid[r][c];
+        rowData.push(`${cell.type}:${cell.value || '?'}`);
+      }
+      console.log(`  Row ${r}: [${rowData.join(', ')}]`);
+    }
     
     try {
       console.log('📡 Making POST request...');
@@ -424,11 +437,19 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
       if (response.ok) {
         console.log('✅ Response OK, parsing JSON...');
         const data = await response.json();
-        console.log('📊 Parsed response data:', data);
-        console.log('📝 Suggestions array:', data.suggestions);
-        console.log('📊 Number of suggestions:', data.suggestions?.length || 0);
-        console.log('🎯 Target pattern:', data.targetPattern);
-        console.log('📊 Constraints:', data.constraints);
+            console.log('📊 Parsed response data:', data);
+            console.log('📝 Suggestions array:', data.suggestions);
+            console.log('📊 Number of suggestions:', data.suggestions?.length || 0);
+            console.log('🎯 Target pattern:', data.targetPattern);
+            console.log('📊 Constraints:', data.constraints);
+            
+            // Debug: Check each suggestion's length
+            if (data.suggestions && data.suggestions.length > 0) {
+              console.log('🔍 First few suggestions details:');
+              data.suggestions.slice(0, 3).forEach((suggestion, index) => {
+                console.log(`  ${index + 1}. "${suggestion.word}" - ${suggestion.length} letters`);
+              });
+            }
         
         const suggestions = data.suggestions || [];
         console.log('✅ Setting suggestions directly (no additional validation needed)');

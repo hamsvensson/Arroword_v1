@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en-US" data-theme="light">
+<head>
+  <base href="https://extensions.libreoffice.org/"><!--[if lte IE 6]></base><![endif]-->
+  <meta charset="utf-8">
+  <title>Page not found &raquo; Libreoffice Extensions</title>
+  <meta name="description" content="Extensions for LibreOffice suite">
+  <meta name="author" content="The Document Foundation">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+  <meta name="generator" content="Silverstripe CMS 5.3">
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+
+    <link rel="alternate" hreflang="en-us" href="https://extensions.libreoffice.org/en/page-not-found" />
+
+    <link rel="alternate" hreflang="fr-fr" href="https://extensions.libreoffice.org/fr/page-not-found" />
+
+
+  <link rel="preload" href="/images/favicon.ico" />
+  
+  
+  
+  <script src="https://piwik.documentfoundation.org/piwik.js" async defer></script>
+  <link rel="preload" href="/fonts/Vegur-Regular.otf" as="font" type="font/otf" crossorigin />
+  <link rel="preload" href="/fonts/Vegur-Bold.otf" as="font" type="font/otf" crossorigin />
+  <link rel="preload" href="/fonts/Vegur-Light.otf" as="font" type="font/otf" crossorigin />
+<link rel="stylesheet" type="text/css" href="/_resources/themes/extensively/css/icons.css?m=1737239029">
+<link rel="stylesheet" type="text/css" href="/_resources/themes/extensively/css/extensively.css?m=1730143015">
+<link rel="stylesheet" type="text/css" href="/_resources/themes/extensively/css/bootstrap.min.css?m=1693768927">
+<link rel="stylesheet" type="text/css" href="/_resources/themes/extensively/css/custom_bootstrap.css?m=1730143015">
+</head>
+<body>
+<header>
+  <div class="container-md d-flex flex-wrap justify-content-center py-3 border-bottom">
+    <a href="/" class="d-flex align-items-center mb-3 mb-md-0 link-body-emphasis text-decoration-none">
+      <img class="img-fluid d-light-theme" style="max-height: 40px" src="/images/LibreOfficeColor.svg" alt="LibreOffice Logo" loading="lazy">
+      <img class="img-fluid d-dark-theme" style="max-height: 40px" src="/images/LibreOfficeW.svg" alt="LibreOffice Logo" loading="lazy">
+    </a>
+
+    
+    <span class="navbar-text me-md-auto ms-4">Extensions, Documentation and Templates repository</span>
+    
+
+    <div class="form-check form-switch navbar-text">
+      <input class="form-check-input" type="checkbox" role="switch" id="switchTheme">
+      <label class="form-check-label" for="switchTheme">Switch theme</label>
+    </div>
+
+    <ul class="nav">
+  
+  <li class="nav-item">
+    <a href="/en" class="nav-link ">Extensions</a>
+  </li>
+  
+  <li class="nav-item">
+    <a href="/en/home" class="nav-link ">About</a>
+  </li>
+  
+  <li class="nav-item">
+    <a href="https://www.libreoffice.org/donate/" class="nav-link ">Donate</a>
+  </li>
+  
+
+
+  
+  <li class="nav-item">
+    <a href="/Security/login?BackURL=%2Fadmin%2Fextensions&amp;autosaml=1" class="nav-link">Login</a>
+  </li>
+  
+</ul>
+
+  </div><!-- /.container -->
+</header>
+
+  <div class="body-wrapper">
+  <main>
+    <div class="container my-5">
+  <div class="row">
+    <div class="col">
+      <h2>Page not found</h2>
+      <a href="/en/page-not-found#" onclick="history.back()" class="text-body-secondary fs-3">Go back</a>
+    </div>
+  </div>
+  <div class="row fs-3 text my-5">
+    <div class="col">
+      You can browse
+      <a href="/extensions?ord=download_d">the most downloaded extensions</a>, or <a href="/extensions?start=0&ord=download_d&Tags%5B%5D=118">the most popular templates</a>.
+    </div>
+  </div>
+  <div class="row fs-4">
+    <div class="col">
+      Don't forget to visit <a href="https://libreoffice.org">the official LibreOffice website</a>.
+    </div>
+  </div>
+</div>
+
+  </main>
+  <footer class="py-4 border-top">
+  <div class="container">
+    <div class="row">
+      <div class="col-12 col-md-4">
+        <p>2025 The Document Foundation</p>
+      </div>
+
+      <div class="col-12 col-md-8 pb-3 font-light">
+        <p>
+          <a href="https://www.libreoffice.org/imprint" target="_blank">
+            Impressum (Legal info)
+          </a>
+          |
+          <a href="https://www.libreoffice.org/privacy" target="_blank">
+            Datenschutzerklärung (Privacy Policy)
+          </a>
+          |
+          <a href="https://www.documentfoundation.org/statutes.pdf" target="_blank">
+            Statutes (non-binding English translation)</a>
+          - <a href="https://www.documentfoundation.org/satzung.pdf" target="_blank">
+            Satzung (binding German version)
+          </a>
+          |
+          Copyright information: Unless otherwise specified, all text and images on this website are licensed under the
+          <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener noreferrer">
+            Creative Commons Attribution-Share Alike 3.0 License</a>.
+          This does not include the source code of LibreOffice, which is licensed under the
+          <a href="https://www.libreoffice.org/download/license/" target="_blank">
+            Mozilla Public License v2.0</a>.
+          "LibreOffice" and "The Document Foundation" are registered trademarks of their corresponding registered owners or are in actual use as trademarks in one or more countries. Their respective logos and icons are also subject to international copyright laws. Use thereof is explained in our
+          <a href="https://wiki.documentfoundation.org/TradeMark_Policy" target="_blank">trademark policy</a>.
+          LibreOffice was based on OpenOffice.org.
+        </p>
+      </div>
+
+    </div>
+  </div>
+</footer>
+
+  </div>
+  <script type="application/javascript" src="/_resources/themes/extensively/javascript/theme.js?m=1725929220" defer="defer"></script>
+<script type="application/javascript" src="/_resources/themes/extensively/javascript/stats.js?m=1713724670" defer="defer"></script>
+<script type="application/javascript" src="/_resources/themes/extensively/javascript/saml.js?m=1726535645" defer="defer"></script>
+</body>
+</html>

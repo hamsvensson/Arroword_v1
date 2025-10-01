@@ -5,7 +5,7 @@ interface GridCell {
   type: 'letter' | 'clue' | 'clue-extension';
   value: string;
   clueId?: string;
-  arrowDirection?: 'up' | 'down' | 'left' | 'right';
+  arrowDirection?: 'up' | 'down' | 'left' | 'right'; // Only for clue-extension cells
   extendedFrom?: { row: number; col: number }; // Reference to the main clue cell
 }
 
@@ -94,6 +94,23 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     startCol: number;
     valid: boolean | null;
   }>>([]);
+
+  // Word-to-clue linking state
+  const [wordClueConnections, setWordClueConnections] = useState<Map<string, {
+    clueRow: number;
+    clueCol: number;
+    wordStartRow: number;
+    wordStartCol: number;
+    direction: 'horizontal' | 'vertical';
+  }>>(new Map());
+  
+  const [isLinkingMode, setIsLinkingMode] = useState<boolean>(false);
+  const [selectedWordForLinking, setSelectedWordForLinking] = useState<{
+    word: string;
+    direction: 'horizontal' | 'vertical';
+    startRow: number;
+    startCol: number;
+  } | null>(null);
 
   // Trigger validation when grid changes
   useEffect(() => {
@@ -961,6 +978,109 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     }
   };
 
+  // Word-to-clue linking functions
+  const startWordLinking = (word: {
+    word: string;
+    direction: 'horizontal' | 'vertical';
+    startRow: number;
+    startCol: number;
+  }) => {
+    console.log('🔗 Starting word linking for:', word);
+    setSelectedWordForLinking(word);
+    setIsLinkingMode(true);
+  };
+
+  const handleClueCellClickForLinking = (row: number, col: number) => {
+    if (!isLinkingMode || !selectedWordForLinking) return;
+    
+    const cell = grid[row][col];
+    if (cell.type !== 'clue') {
+      console.log('❌ Clicked cell is not a regular clue cell (clue-extension cells cannot be linked)');
+      return;
+    }
+
+    console.log('🔗 Linking word to clue:', {
+      word: selectedWordForLinking,
+      cluePosition: { row, col }
+    });
+
+    // Create connection
+    const connectionKey = `${selectedWordForLinking.startRow}-${selectedWordForLinking.startCol}-${selectedWordForLinking.direction}`;
+    const newConnection = {
+      clueRow: row,
+      clueCol: col,
+      wordStartRow: selectedWordForLinking.startRow,
+      wordStartCol: selectedWordForLinking.startCol,
+      direction: selectedWordForLinking.direction
+    };
+
+    setWordClueConnections(prev => {
+      const newMap = new Map(prev);
+      newMap.set(connectionKey, newConnection);
+      return newMap;
+    });
+
+    // Reset linking mode
+    setIsLinkingMode(false);
+    setSelectedWordForLinking(null);
+  };
+
+  const removeWordClueConnection = (wordKey: string) => {
+    setWordClueConnections(prev => {
+      const newMap = new Map(prev);
+      newMap.delete(wordKey);
+      return newMap;
+    });
+  };
+
+  const getWordClueConnection = (word: {
+    startRow: number;
+    startCol: number;
+    direction: 'horizontal' | 'vertical';
+  }) => {
+    const key = `${word.startRow}-${word.startCol}-${word.direction}`;
+    return wordClueConnections.get(key);
+  };
+
+  // Calculate arrow path from clue cell to word start
+  const calculateArrowPath = (clueRow: number, clueCol: number, wordStartRow: number, wordStartCol: number) => {
+    const cellSize = 40; // Same as CSS grid-cell width/height
+    const cellSpacing = 1; // Border width
+    
+    // Calculate center positions
+    const clueCenterX = clueCol * (cellSize + cellSpacing) + cellSize / 2;
+    const clueCenterY = clueRow * (cellSize + cellSpacing) + cellSize / 2;
+    const wordCenterX = wordStartCol * (cellSize + cellSpacing) + cellSize / 2;
+    const wordCenterY = wordStartRow * (cellSize + cellSpacing) + cellSize / 2;
+    
+    // Calculate arrow direction and end point
+    const deltaX = wordCenterX - clueCenterX;
+    const deltaY = wordCenterY - clueCenterY;
+    const distance = Math.sqrt(deltaX * deltaX + deltaY * deltaY);
+    
+    // Normalize direction
+    const dirX = deltaX / distance;
+    const dirY = deltaY / distance;
+    
+    // Calculate start point (edge of clue cell)
+    const clueRadius = cellSize / 2 - 2; // Small margin from edge
+    const clueStartX = clueCenterX + dirX * clueRadius;
+    const clueStartY = clueCenterY + dirY * clueRadius;
+    
+    // Calculate end point (edge of word cell)
+    const wordRadius = cellSize / 2 - 2; // Small margin from edge
+    const wordEndX = wordCenterX - dirX * wordRadius;
+    const wordEndY = wordCenterY - dirY * wordRadius;
+    
+    return {
+      startX: clueStartX,
+      startY: clueStartY,
+      endX: wordEndX,
+      endY: wordEndY,
+      dirX,
+      dirY
+    };
+  };
 
   // Apply a suggested word to the grid
   const applySuggestedWord = (suggestedWord: string) => {
@@ -1020,6 +1140,12 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
   };
 
   const handleCellClick = (row: number, col: number, event?: React.MouseEvent) => {
+    // Handle word-to-clue linking mode
+    if (isLinkingMode) {
+      handleClueCellClickForLinking(row, col);
+      return;
+    }
+
     // Handle suggestion cell selection mode
     if (isSelectionMode) {
       console.log('🎯 Cell clicked in selection mode:', row, col);
@@ -1068,12 +1194,11 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
       const newGrid = [...grid];
       newGrid[row][col] = {
         type: 'clue',
-        value: '',
-        arrowDirection: arrowDirection
+        value: ''
       };
       onGridChange(newGrid);
       
-      // Calculate and update clues
+      // Calculate and update clues (will be empty until manually linked)
       const updatedClues = calculateAnswerSequences(newGrid);
       if (onCluesUpdate) {
         onCluesUpdate(updatedClues);
@@ -1082,37 +1207,11 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
       // Trigger word validation
       validateAllWords(newGrid);
       
-      // Find word suggestions for this clue
-      const clue = updatedClues.find(clue => {
-        console.log('🔍 Checking clue:', clue);
-        return clue.clueCellRow === row && clue.clueCellCol === col;
-      });
-      
-      console.log('🎯 Found clue:', clue);
-      
-      if (clue && clue.answerCells && clue.answerCells.length > 0) {
-        console.log('🎯 Clue cell placed, finding suggestions for:', clue);
-        findSuggestionsForClue(clue, newGrid);
-      } else {
-        console.log('❌ No valid clue found or no answer cells');
-      }
-      
       // Automatically switch back to letter mode after placing clue cell
       setCellType('letter');
-      
-      // Automatically focus on the first answer cell
-      setTimeout(() => {
-        const firstAnswerCell = getFirstAnswerCell(row, col, arrowDirection);
-        if (firstAnswerCell) {
-          const nextInput = document.querySelector(`[data-row="${firstAnswerCell.row}"][data-col="${firstAnswerCell.col}"] .cell-input`) as HTMLInputElement;
-          if (nextInput) {
-            nextInput.focus();
-          }
-        }
-      }, 100); // Small delay to ensure the grid is updated
     }
     
-    // If clicking in blank clue mode, convert the cell to a blank clue cell
+    // If clicking in clue cell mode, convert the cell to a clue cell for linking
     if (cellType === 'clue-extension' && grid[row][col].type !== 'clue-extension') {
       const newGrid = [...grid];
       newGrid[row][col] = {
@@ -1122,7 +1221,7 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
       };
       onGridChange(newGrid);
       
-      // Automatically switch back to letter mode after placing blank clue cell
+      // Automatically switch back to letter mode after placing clue cell
       setCellType('letter');
     }
   };
@@ -1183,12 +1282,10 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
         }
       }
     } else {
-      // For clue cells, preserve the existing arrow direction
-      const existingCell = grid[row][col];
+      // For clue cells, no arrow direction needed - they're independent
       newGrid[row][col] = {
         type: 'clue',
-        value: value,
-        arrowDirection: existingCell.type === 'clue' ? existingCell.arrowDirection : arrowDirection
+        value: value
       };
     }
     onGridChange(newGrid);
@@ -1337,86 +1434,53 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
       answerCells: Array<{ row: number; col: number }>;
     }> = [];
 
-    for (let row = 0; row < grid.length; row++) {
-      for (let col = 0; col < grid[row].length; col++) {
-        const cell = grid[row][col];
-        // Only process main clue cells (not extensions)
-        if (cell.type === 'clue' && cell.arrowDirection && !cell.extendedFrom) {
-          const clueId = `clue-${row}-${col}`;
-          let direction: 'across' | 'down';
-          let answerCells: Array<{ row: number; col: number }> = [];
-          let answer = '';
+    // Process manually linked word-clue connections
+    for (const [wordKey, connection] of wordClueConnections) {
+      const clueRow = connection.clueRow;
+      const clueCol = connection.clueCol;
+      const wordStartRow = connection.wordStartRow;
+      const wordStartCol = connection.wordStartCol;
+      const direction = connection.direction;
+      
+      const clueCell = grid[clueRow][clueCol];
+      if (clueCell.type === 'clue' && clueCell.value.trim()) {
+        const clueId = `clue-${clueRow}-${clueCol}`;
+        const answerDirection: 'across' | 'down' = direction === 'horizontal' ? 'across' : 'down';
+        let answerCells: Array<{ row: number; col: number }> = [];
+        let answer = '';
 
-          // Determine direction and calculate answer sequence
-          if (cell.arrowDirection === 'right' || cell.arrowDirection === 'up' || cell.arrowDirection === 'down' || 
-              cell.arrowDirection === 'up-right' || cell.arrowDirection === 'down-right') {
-            direction = 'across';
-            let startRow = row;
-            let startCol = col;
-            
-            if (cell.arrowDirection === 'right') {
-              startCol = col + 1;
-            } else if (cell.arrowDirection === 'up') {
-              startRow = row - 1;
-            } else if (cell.arrowDirection === 'down') {
-              startRow = row + 1;
-            } else if (cell.arrowDirection === 'up-right') {
-              startRow = row - 1;
-              startCol = col + 1;
-            } else if (cell.arrowDirection === 'down-right') {
-              startRow = row + 1;
-              startCol = col + 1;
-            }
-            
-            if (startRow >= 0 && startRow < grid.length && startCol >= 0 && startCol < grid[startRow].length) {
-              let currentCol = startCol;
-              while (currentCol >= 0 && currentCol < grid[startRow].length && grid[startRow][currentCol].type === 'letter') {
-                answerCells.push({ row: startRow, col: currentCol });
-                answer += grid[startRow][currentCol].value || '';
-                currentCol += 1; // Always go right (EAST)
-              }
-              console.log(`🔍 Horizontal word detection: startCol=${startCol}, endCol=${currentCol-1}, answerCells=${answerCells.length}, answer="${answer}"`);
-            }
-          } else if (cell.arrowDirection === 'left' || cell.arrowDirection === 'right-down' || cell.arrowDirection === 'left-down') {
-            direction = 'down';
-            let startRow = row;
-            let startCol = col;
-            
-            if (cell.arrowDirection === 'left') {
-              startCol = col - 1;
-            } else if (cell.arrowDirection === 'right-down') {
-              startRow = row + 1;
-              startCol = col + 1;
-            } else if (cell.arrowDirection === 'left-down') {
-              startRow = row + 1;
-              startCol = col - 1;
-            }
-            
-            if (startRow >= 0 && startRow < grid.length && startCol >= 0 && startCol < grid[startRow].length) {
-              let currentRow = startRow;
-              while (currentRow >= 0 && currentRow < grid.length && grid[currentRow][startCol].type === 'letter') {
-                answerCells.push({ row: currentRow, col: startCol });
-                answer += grid[currentRow][startCol].value || '';
-                currentRow += 1; // Always go down (SOUTH)
-              }
-              console.log(`🔍 Vertical word detection: startRow=${startRow}, endRow=${currentRow-1}, answerCells=${answerCells.length}, answer="${answer}"`);
-            }
+        // Calculate answer sequence based on the linked word
+        if (direction === 'horizontal') {
+          // Horizontal word - go right from start position
+          let currentCol = wordStartCol;
+          while (currentCol >= 0 && currentCol < grid[wordStartRow].length && grid[wordStartRow][currentCol].type === 'letter') {
+            answerCells.push({ row: wordStartRow, col: currentCol });
+            answer += grid[wordStartRow][currentCol].value || '';
+            currentCol++;
           }
+        } else {
+          // Vertical word - go down from start position
+          let currentRow = wordStartRow;
+          while (currentRow >= 0 && currentRow < grid.length && grid[currentRow][wordStartCol].type === 'letter') {
+            answerCells.push({ row: currentRow, col: wordStartCol });
+            answer += grid[currentRow][wordStartCol].value || '';
+            currentRow++;
+          }
+        }
 
-          if (answerCells.length > 0) {
-            clues.push({
-              id: clueId,
-              text: cell.value || '',
-              answer: answer,
-              direction,
-              startRow: answerCells[0].row,
-              startCol: answerCells[0].col,
-              length: answerCells.length,
-              clueCellRow: row,
-              clueCellCol: col,
-              answerCells
-            });
-          }
+        if (answerCells.length > 0) {
+          clues.push({
+            id: clueId,
+            text: clueCell.value,
+            answer: answer,
+            direction: answerDirection,
+            startRow: wordStartRow,
+            startCol: wordStartCol,
+            length: answerCells.length,
+            clueCellRow: clueRow,
+            clueCellCol: clueCol,
+            answerCells: answerCells
+          });
         }
       }
     }
@@ -2075,14 +2139,16 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
             <button 
               className={`btn btn-sm ${cellType === 'clue' ? 'btn-primary' : 'btn-secondary'}`}
               onClick={() => setCellType('clue')}
+              title="Create independent clue cells that can be linked to words"
             >
               Clue
             </button>
             <button 
               className={`btn btn-sm ${cellType === 'clue-extension' ? 'btn-primary' : 'btn-secondary'}`}
               onClick={() => setCellType('clue-extension')}
+              title="Create clue extensions for multi-part clues"
             >
-              Blank Clue
+              Clue Extension
             </button>
           </div>
         </div>
@@ -2148,61 +2214,6 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
           </div>
         </div>
 
-        {cellType === 'clue' && (
-          <div className="control-group">
-            <label>Arrow Direction:</label>
-            <div className="arrow-direction-buttons">
-              <button 
-                className={`btn btn-sm ${arrowDirection === 'up' ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => setArrowDirection('up')}
-              >
-                ↗ Up (H)
-              </button>
-              <button 
-                className={`btn btn-sm ${arrowDirection === 'down' ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => setArrowDirection('down')}
-              >
-                ↘ Down (H)
-              </button>
-              <button 
-                className={`btn btn-sm ${arrowDirection === 'left' ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => setArrowDirection('left')}
-              >
-                ↙ Left (V)
-              </button>
-              <button 
-                className={`btn btn-sm ${arrowDirection === 'right' ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => setArrowDirection('right')}
-              >
-                → Right (H)
-              </button>
-              <button 
-                className={`btn btn-sm ${arrowDirection === 'up-right' ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => setArrowDirection('up-right')}
-              >
-                ↑→ Up+Right (H)
-              </button>
-              <button 
-                className={`btn btn-sm ${arrowDirection === 'down-right' ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => setArrowDirection('down-right')}
-              >
-                ↓→ Down+Right (H)
-              </button>
-              <button 
-                className={`btn btn-sm ${arrowDirection === 'right-down' ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => setArrowDirection('right-down')}
-              >
-                →↓ Right+Down (V)
-              </button>
-              <button 
-                className={`btn btn-sm ${arrowDirection === 'left-down' ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => setArrowDirection('left-down')}
-              >
-                ←↓ Left+Down (V)
-              </button>
-            </div>
-          </div>
-        )}
 
         <div className="control-group">
           <button className="btn btn-secondary" onClick={clearGrid}>
@@ -2369,6 +2380,53 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
 
         
         <div className="grid">
+          {/* Arrow overlay for word-clue connections */}
+          <svg 
+            className="arrow-overlay" 
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              width: '100%',
+              height: '100%',
+              pointerEvents: 'none',
+              zIndex: 5
+            }}
+          >
+            {Array.from(wordClueConnections.values()).map((connection, index) => {
+              const arrowPath = calculateArrowPath(
+                connection.clueRow, 
+                connection.clueCol, 
+                connection.wordStartRow, 
+                connection.wordStartCol
+              );
+              
+              return (
+                <g key={index}>
+                  {/* Arrow line */}
+                  <line
+                    x1={arrowPath.startX}
+                    y1={arrowPath.startY}
+                    x2={arrowPath.endX}
+                    y2={arrowPath.endY}
+                    stroke="#007bff"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                  />
+                  {/* Arrow head */}
+                  <polygon
+                    points={`
+                      ${arrowPath.endX},${arrowPath.endY}
+                      ${arrowPath.endX - arrowPath.dirX * 8 - arrowPath.dirY * 4},${arrowPath.endY - arrowPath.dirY * 8 + arrowPath.dirX * 4}
+                      ${arrowPath.endX - arrowPath.dirX * 8 + arrowPath.dirY * 4},${arrowPath.endY - arrowPath.dirY * 8 - arrowPath.dirX * 4}
+                    `}
+                    fill="#007bff"
+                  />
+                </g>
+              );
+            })}
+          </svg>
+          
           {grid.map((row, rowIndex) => (
             <div key={rowIndex} className="grid-row">
               {row.map((cell, colIndex) => (
@@ -2469,9 +2527,6 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
                         className="clue-input"
                         maxLength={20}
                       />
-                      <div className={`arrow arrow-${cell.arrowDirection}`}>
-                        {getArrowSymbol(cell.arrowDirection)}
-                      </div>
                     </div>
                   ) : (
                     <div className="clue-extension-cell">
@@ -2566,6 +2621,9 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
       {/* Word List Display */}
       <div className="word-list-panel">
         <h4>Words on Grid</h4>
+        <div className="word-list-help">
+          <p><strong>💡 Tip:</strong> Click 🔗 next to any word to link it to a regular clue cell. Use "Clue" mode to create independent clue cells for linking.</p>
+        </div>
         <div className="word-list-content">
           {wordList.length === 0 ? (
             <div className="no-words">
@@ -2580,15 +2638,46 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
                   {wordList
                     .filter(word => word.direction === 'horizontal')
                     .sort((a, b) => a.word.localeCompare(b.word))
-                    .map((word, index) => (
-                      <div key={`h-${index}`} className={`word-item ${word.valid === true ? 'valid' : word.valid === false ? 'invalid' : 'unknown'}`}>
-                        <span className="word-text">{word.word}</span>
-                        <span className="word-position">({word.startRow + 1},{word.startCol + 1})</span>
-                        <span className="word-status">
-                          {word.valid === true ? '✓' : word.valid === false ? '✗' : '?'}
-                        </span>
-                      </div>
-                    ))}
+                    .map((word, index) => {
+                      const connection = getWordClueConnection(word);
+                      const isConnected = !!connection;
+                      const isSelected = selectedWordForLinking?.startRow === word.startRow && 
+                                        selectedWordForLinking?.startCol === word.startCol && 
+                                        selectedWordForLinking?.direction === word.direction;
+                      
+                      return (
+                        <div key={`h-${index}`} className={`word-item ${word.valid === true ? 'valid' : word.valid === false ? 'invalid' : 'unknown'} ${isConnected ? 'connected' : ''} ${isSelected ? 'selected' : ''}`}>
+                          <span className="word-text">{word.word}</span>
+                          <span className="word-position">({word.startRow + 1},{word.startCol + 1})</span>
+                          <span className="word-status">
+                            {word.valid === true ? '✓' : word.valid === false ? '✗' : '?'}
+                          </span>
+                          <span className="word-connection">
+                            {isConnected ? '🔗' : '○'}
+                          </span>
+                          <div className="word-actions">
+                            {isConnected ? (
+                              <button 
+                                className="btn btn-sm btn-outline-danger"
+                                onClick={() => removeWordClueConnection(`${word.startRow}-${word.startCol}-${word.direction}`)}
+                                title="Remove connection"
+                              >
+                                ✗
+                              </button>
+                            ) : (
+                              <button 
+                                className="btn btn-sm btn-outline-primary"
+                                onClick={() => startWordLinking(word)}
+                                disabled={isLinkingMode}
+                                title="Link to clue"
+                              >
+                                🔗
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                 </div>
               </div>
               
@@ -2598,15 +2687,46 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
                   {wordList
                     .filter(word => word.direction === 'vertical')
                     .sort((a, b) => a.word.localeCompare(b.word))
-                    .map((word, index) => (
-                      <div key={`v-${index}`} className={`word-item ${word.valid === true ? 'valid' : word.valid === false ? 'invalid' : 'unknown'}`}>
-                        <span className="word-text">{word.word}</span>
-                        <span className="word-position">({word.startRow + 1},{word.startCol + 1})</span>
-                        <span className="word-status">
-                          {word.valid === true ? '✓' : word.valid === false ? '✗' : '?'}
-                        </span>
-                      </div>
-                    ))}
+                    .map((word, index) => {
+                      const connection = getWordClueConnection(word);
+                      const isConnected = !!connection;
+                      const isSelected = selectedWordForLinking?.startRow === word.startRow && 
+                                        selectedWordForLinking?.startCol === word.startCol && 
+                                        selectedWordForLinking?.direction === word.direction;
+                      
+                      return (
+                        <div key={`v-${index}`} className={`word-item ${word.valid === true ? 'valid' : word.valid === false ? 'invalid' : 'unknown'} ${isConnected ? 'connected' : ''} ${isSelected ? 'selected' : ''}`}>
+                          <span className="word-text">{word.word}</span>
+                          <span className="word-position">({word.startRow + 1},{word.startCol + 1})</span>
+                          <span className="word-status">
+                            {word.valid === true ? '✓' : word.valid === false ? '✗' : '?'}
+                          </span>
+                          <span className="word-connection">
+                            {isConnected ? '🔗' : '○'}
+                          </span>
+                          <div className="word-actions">
+                            {isConnected ? (
+                              <button 
+                                className="btn btn-sm btn-outline-danger"
+                                onClick={() => removeWordClueConnection(`${word.startRow}-${word.startCol}-${word.direction}`)}
+                                title="Remove connection"
+                              >
+                                ✗
+                              </button>
+                            ) : (
+                              <button 
+                                className="btn btn-sm btn-outline-primary"
+                                onClick={() => startWordLinking(word)}
+                                disabled={isLinkingMode}
+                                title="Link to clue"
+                              >
+                                🔗
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                 </div>
               </div>
             </div>
@@ -2860,6 +2980,26 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
         </div>
       )}
       
+      {/* Word-to-Clue Linking Controls */}
+      {isLinkingMode && (
+        <div className="multi-select-controls">
+          <div className="multi-select-info">
+            <strong>Word Linking Mode:</strong> Click on a regular clue cell (not clue extension) to link it to "{selectedWordForLinking?.word}"
+          </div>
+          <div className="multi-select-actions">
+            <button 
+              className="btn btn-secondary"
+              onClick={() => {
+                setIsLinkingMode(false);
+                setSelectedWordForLinking(null);
+              }}
+            >
+              ✗ Cancel Linking
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Suggestion Cell Selection Controls */}
       {isSelectionMode && (
         <div className="multi-select-controls">

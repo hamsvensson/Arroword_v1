@@ -70,17 +70,39 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
   const [selectedCellsForSuggestions, setSelectedCellsForSuggestions] = useState<Array<{row: number, col: number}>>([]);
   const [isSelectionMode, setIsSelectionMode] = useState<boolean>(false);
 
-  // Word validation state
+  // Word validation state - now supports dual validation (horizontal + vertical)
   const [wordValidation, setWordValidation] = useState<Map<string, {
-    valid: boolean;
-    word: string;
-    wordData?: any;
-    reason: string;
+    horizontal: {
+      valid: boolean | null;
+      word: string;
+      wordData?: any;
+      reason: string;
+    };
+    vertical: {
+      valid: boolean | null;
+      word: string;
+      wordData?: any;
+      reason: string;
+    };
   }>>(new Map());
   const [isValidating, setIsValidating] = useState<boolean>(false);
+  const [forceUpdate, setForceUpdate] = useState<number>(0);
 
   // Trigger validation when grid changes
   useEffect(() => {
+    console.log('🔄 Grid changed, triggering validation...');
+    
+    // Debug grid structure for KRYOLAN
+    console.log('🔍 Grid structure debug:');
+    for (let row = 0; row < grid.length; row++) {
+      for (let col = 0; col < grid[row].length; col++) {
+        const cell = grid[row][col];
+        if (cell.type === 'letter' && cell.value) {
+          console.log(`Cell (${row}, ${col}): "${cell.value}"`);
+        }
+      }
+    }
+    
     validateAllWords(grid);
   }, [grid]);
 
@@ -147,7 +169,7 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
 
   // Validate a single word
   const validateWord = async (word: string): Promise<{
-    valid: boolean;
+    valid: boolean | null;
     word: string;
     wordData?: any;
     reason: string;
@@ -158,24 +180,30 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     if (!word || word.length < 2) {
       console.log('❌ Word too short or empty');
       return {
-        valid: false,
+        valid: null,
         word: word,
         reason: 'Word too short (minimum 2 characters)'
       };
     }
     
-    const url = `http://localhost:3001/api/words/validate?word=${encodeURIComponent(word)}`;
+    const url = `http://localhost:3001/api/words/validate?word=${encodeURIComponent(word)}&t=${Date.now()}`;
     console.log('🌐 API URL:', url);
     
     try {
-      const response = await fetch(url);
+      const response = await fetch(url, {
+        method: 'GET',
+        headers: {
+          'Cache-Control': 'no-cache',
+          'Pragma': 'no-cache'
+        }
+      });
       
       if (response.ok) {
         const data = await response.json();
-        console.log('✅ Validation response:', data);
+        console.log('✅ Validation response for "' + word + '":', data);
         return data;
       } else {
-        console.error('❌ Validation response not OK:', response.status);
+        console.error('❌ Validation response not OK for "' + word + '":', response.status);
         return {
           valid: false,
           word: word,
@@ -183,7 +211,7 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
         };
       }
     } catch (error) {
-      console.error('❌ Validation error:', error);
+      console.error('❌ Validation error for "' + word + '":', error);
       return {
         valid: false,
         word: word,
@@ -276,44 +304,138 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     return sequences;
   };
 
-  // Validate all words in the grid
+  // Validate both horizontal and vertical words at each cell position
   const validateAllWords = async (currentGrid: GridCell[][]) => {
-    console.log('\n✅ === VALIDATING ALL WORDS ===');
+    console.log('\n✅ === VALIDATING ALL WORDS (DUAL VALIDATION) ===');
     setIsValidating(true);
     
     try {
-      const sequences = findAllWordSequences(currentGrid);
       const validationMap = new Map<string, {
-        valid: boolean;
-        word: string;
-        wordData?: any;
-        reason: string;
+        horizontal: {
+          valid: boolean;
+          word: string;
+          wordData?: any;
+          reason: string;
+        };
+        vertical: {
+          valid: boolean;
+          word: string;
+          wordData?: any;
+          reason: string;
+        };
       }>();
       
-      // Validate each sequence
-      for (const sequence of sequences) {
-        const validation = await validateWord(sequence.word);
-        validationMap.set(sequence.word, validation);
-        
-        // Also store validation by position for easy lookup
-        for (const pos of sequence.positions) {
-          const key = `${pos.row}-${pos.col}`;
-          validationMap.set(key, validation);
+      // Check every letter cell for both horizontal and vertical words
+      for (let row = 0; row < currentGrid.length; row++) {
+        for (let col = 0; col < currentGrid[row].length; col++) {
+          const cell = currentGrid[row][col];
+          if (cell.type === 'letter' && cell.value) {
+            const key = `${row}-${col}`;
+            
+            // Get horizontal word at this position
+            const horizontalPattern = detectWordPattern(row, col, 'horizontal', currentGrid);
+            const horizontalWord = horizontalPattern.pattern;
+            
+            // Get vertical word at this position
+            const verticalPattern = detectWordPattern(row, col, 'vertical', currentGrid);
+            const verticalWord = verticalPattern.pattern;
+            
+            // Debug vertical word detection for KRYOLAN
+            if (verticalWord.includes('KRYOLAN') || (verticalWord.includes('K') && verticalWord.length >= 7)) {
+              console.log(`🔍 VERTICAL WORD DEBUG at (${row}, ${col}):`, {
+                verticalPattern,
+                verticalWord,
+                cellValue: currentGrid[row][col]?.value,
+                patternLength: verticalWord.length,
+                hasEmptyCells: verticalPattern.hasEmptyCells
+              });
+            }
+            
+            // Debug all vertical words that are 7+ characters
+            if (verticalWord.length >= 7) {
+              console.log(`🔍 LONG VERTICAL WORD at (${row}, ${col}):`, {
+                verticalWord,
+                length: verticalWord.length,
+                hasEmptyCells: verticalPattern.hasEmptyCells,
+                cellValue: currentGrid[row][col]?.value
+              });
+            }
+            
+            // Debug all vertical words for the KRYOLAN column (assuming it's around column 7)
+            if (col === 7 && verticalWord.length >= 2) {
+              console.log(`🔍 COLUMN 7 VERTICAL WORD at (${row}, ${col}):`, {
+                verticalWord,
+                length: verticalWord.length,
+                hasEmptyCells: verticalPattern.hasEmptyCells,
+                cellValue: currentGrid[row][col]?.value,
+                positions: verticalPattern.positions
+              });
+            }
+            
+            console.log(`🔍 Cell (${row}, ${col}): H="${horizontalWord}", V="${verticalWord}"`);
+            
+            // Validate horizontal word (only if complete - no question marks)
+            const horizontalValidation = horizontalWord.length >= 2 && !horizontalWord.includes('?')
+              ? await validateWord(horizontalWord)
+              : { valid: null, word: horizontalWord, reason: horizontalWord.includes('?') ? 'Incomplete word' : 'Word too short' };
+            
+            // Validate vertical word (only if complete - no question marks)
+            const verticalValidation = verticalWord.length >= 2 && !verticalWord.includes('?')
+              ? await validateWord(verticalWord)
+              : { valid: null, word: verticalWord, reason: verticalWord.includes('?') ? 'Incomplete word' : 'Word too short' };
+            
+            // Log validation results for debugging
+            console.log(`🔍 Cell (${row}, ${col}) validation results:`, {
+              horizontal: { word: horizontalWord, valid: horizontalValidation.valid, reason: horizontalValidation.reason },
+              vertical: { word: verticalWord, valid: verticalValidation.valid, reason: verticalValidation.reason }
+            });
+            
+            // Special debugging for KRYOLAN
+            if (horizontalWord === 'KRYOLAN' || verticalWord === 'KRYOLAN') {
+              console.log(`🚨 KRYOLAN DETECTED at (${row}, ${col}):`, {
+                horizontalWord,
+                verticalWord,
+                horizontalValidation,
+                verticalValidation
+              });
+            }
+            
+            // Debug all validations for debugging
+            if (horizontalWord.length >= 7 || verticalWord.length >= 7) {
+              console.log(`🔍 LONG WORD VALIDATION at (${row}, ${col}):`, {
+                horizontal: { word: horizontalWord, valid: horizontalValidation.valid, reason: horizontalValidation.reason },
+                vertical: { word: verticalWord, valid: verticalValidation.valid, reason: verticalValidation.reason }
+              });
+            }
+            
+            validationMap.set(key, {
+              horizontal: horizontalValidation,
+              vertical: verticalValidation
+            });
+            
+            console.log(`📊 Cell (${row}, ${col}) validation:`, {
+              horizontal: horizontalValidation,
+              vertical: verticalValidation
+            });
+          }
         }
       }
       
-      console.log('📝 Validation results:', validationMap);
-      setWordValidation(validationMap);
+      console.log('📝 Dual validation results:', validationMap);
+      setWordValidation(new Map(validationMap)); // Force new Map instance to trigger re-render
+      
+      // Force a re-render by updating a dummy state
+      setForceUpdate(prev => prev + 1);
       
     } catch (error) {
       console.error('❌ Error validating words:', error);
     } finally {
       setIsValidating(false);
-      console.log('✅ === END VALIDATING ALL WORDS ===\n');
+      console.log('✅ === END VALIDATING ALL WORDS (DUAL VALIDATION) ===\n');
     }
   };
 
-  // Get validation status for a specific cell
+  // Get validation status for a specific cell (returns both horizontal and vertical validation)
   const getCellValidationStatus = (row: number, col: number) => {
     const key = `${row}-${col}`;
     return wordValidation.get(key);
@@ -1815,6 +1937,17 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
           >
             {isSelectionMode ? '🎯 Select Cells Active' : '🎯 Select Cells'}
           </button>
+          
+          <button 
+            className="btn btn-info"
+            onClick={() => {
+              console.log('🔍 Manual validation trigger');
+              validateAllWords(grid);
+            }}
+            style={{ marginLeft: '10px' }}
+          >
+            🔍 Validate Words
+          </button>
         </div>
 
         <div className="control-group">
@@ -2083,11 +2216,51 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
                           {(() => {
                             const validation = getCellValidationStatus(rowIndex, colIndex);
                             if (validation) {
-                              return validation.valid ? (
-                                <span className="validation-valid">✓</span>
-                              ) : (
-                                <span className="validation-invalid">✗</span>
-                              );
+                              const { horizontal, vertical } = validation;
+                              
+                              // Debug KRYOLAN validation display
+                              if (horizontal.word === 'KRYOLAN' || vertical.word === 'KRYOLAN') {
+                                console.log(`🚨 KRYOLAN UI RENDER at (${rowIndex}, ${colIndex}):`, {
+                                  horizontal,
+                                  vertical,
+                                  cellValue: cell.value
+                                });
+                              }
+                              
+                              // If both validations are null (no complete words), show no indicator
+                              if (horizontal.valid === null && vertical.valid === null) {
+                                return null;
+                              }
+                              
+                              // If both validations are the same, show single icon
+                              if (horizontal.valid === vertical.valid) {
+                                return horizontal.valid === true ? (
+                                  <span className="validation-valid">✓</span>
+                                ) : horizontal.valid === false ? (
+                                  <span className="validation-invalid">✗</span>
+                                ) : null;
+                              } else {
+                                // If validations differ, show both icons (but skip null ones)
+                                const horizontalIcon = horizontal.valid === true ? '✓' : horizontal.valid === false ? '✗' : null;
+                                const verticalIcon = vertical.valid === true ? '✓' : vertical.valid === false ? '✗' : null;
+                                
+                                if (horizontalIcon && verticalIcon) {
+                                  return (
+                                    <div className="dual-validation">
+                                      <span className={`validation-horizontal ${horizontal.valid ? 'validation-valid' : 'validation-invalid'}`}>
+                                        {horizontalIcon}
+                                      </span>
+                                      <span className={`validation-vertical ${vertical.valid ? 'validation-valid' : 'validation-invalid'}`}>
+                                        {verticalIcon}
+                                      </span>
+                                    </div>
+                                  );
+                                } else if (horizontalIcon) {
+                                  return <span className={`validation-horizontal ${horizontal.valid ? 'validation-valid' : 'validation-invalid'}`}>{horizontalIcon}</span>;
+                                } else if (verticalIcon) {
+                                  return <span className={`validation-vertical ${vertical.valid ? 'validation-valid' : 'validation-invalid'}`}>{verticalIcon}</span>;
+                                }
+                              }
                             }
                             return null;
                           })()}

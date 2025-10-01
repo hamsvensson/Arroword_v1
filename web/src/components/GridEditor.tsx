@@ -102,6 +102,7 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     wordStartRow: number;
     wordStartCol: number;
     direction: 'horizontal' | 'vertical';
+    clueText: string;
   }>>(new Map());
   
   const [isLinkingMode, setIsLinkingMode] = useState<boolean>(false);
@@ -1011,7 +1012,8 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
       clueCol: col,
       wordStartRow: selectedWordForLinking.startRow,
       wordStartCol: selectedWordForLinking.startCol,
-      direction: selectedWordForLinking.direction
+      direction: selectedWordForLinking.direction,
+      clueText: '' // Initialize with empty clue text
     };
 
     setWordClueConnections(prev => {
@@ -1040,6 +1042,17 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
   }) => {
     const key = `${word.startRow}-${word.startCol}-${word.direction}`;
     return wordClueConnections.get(key);
+  };
+
+  const updateClueText = (wordKey: string, clueText: string) => {
+    setWordClueConnections(prev => {
+      const newMap = new Map(prev);
+      const connection = newMap.get(wordKey);
+      if (connection) {
+        newMap.set(wordKey, { ...connection, clueText });
+      }
+      return newMap;
+    });
   };
 
   // Calculate arrow path from clue cell to word start
@@ -2516,18 +2529,44 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
                         </div>
                       )}
                     </div>
-                  ) : cell.type === 'clue' ? (
-                    <div className="clue-cell">
-                      <input
-                        type="text"
-                        value={cell.value}
-                        onChange={(e) => handleCellInput(rowIndex, colIndex, e.target.value)}
-                        onKeyDown={(e) => handleCellKeyDown(rowIndex, colIndex, e)}
-                        placeholder="Clue"
-                        className="clue-input"
-                        maxLength={20}
-                      />
-                    </div>
+                    ) : cell.type === 'clue' ? (
+                      <div className="clue-cell">
+                        {(() => {
+                          // Find the connection for this clue cell
+                          const connection = Array.from(wordClueConnections.values()).find(conn => 
+                            conn.clueRow === rowIndex && conn.clueCol === colIndex
+                          );
+                          
+                          if (connection) {
+                            // This clue cell is linked to a word - show the clue text
+                            const wordKey = `${connection.wordStartRow}-${connection.wordStartCol}-${connection.direction}`;
+                            return (
+                              <input
+                                type="text"
+                                value={connection.clueText}
+                                onChange={(e) => updateClueText(wordKey, e.target.value)}
+                                onKeyDown={(e) => handleCellKeyDown(rowIndex, colIndex, e)}
+                                placeholder="Clue"
+                                className="clue-input"
+                                maxLength={20}
+                              />
+                            );
+                          } else {
+                            // This clue cell is not linked - show placeholder
+                            return (
+                              <input
+                                type="text"
+                                value=""
+                                onChange={(e) => handleCellInput(rowIndex, colIndex, e.target.value)}
+                                onKeyDown={(e) => handleCellKeyDown(rowIndex, colIndex, e)}
+                                placeholder="Clue"
+                                className="clue-input"
+                                maxLength={20}
+                              />
+                            );
+                          }
+                        })()}
+                      </div>
                   ) : (
                     <div className="clue-extension-cell">
                       {/* Extension cells are blank - no input, just visual */}
@@ -2618,119 +2657,204 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
         </div>
       </div>
 
-      {/* Word List Display */}
-      <div className="word-list-panel">
-        <h4>Words on Grid</h4>
-        <div className="word-list-help">
-          <p><strong>💡 Tip:</strong> Click 🔗 next to any word to link it to a regular clue cell. Use "Clue" mode to create independent clue cells for linking.</p>
+      {/* Word Lists Display */}
+      <div className="word-lists-panel">
+        {/* Unlinked Words */}
+        <div className="word-list-section">
+          <h4>Unlinked Words</h4>
+          <div className="word-list-help">
+            <p><strong>💡 Tip:</strong> Click 🔗 next to any word to link it to a regular clue cell. Use "Clue" mode to create independent clue cells for linking.</p>
+          </div>
+          <div className="word-list-content">
+            {wordList.filter(word => !getWordClueConnection(word)).length === 0 ? (
+              <div className="no-words">
+                <p>All words are linked!</p>
+                <p>Add more letters to the grid to see unlinked words here.</p>
+              </div>
+            ) : (
+              <div className="words-list">
+                <div className="words-section">
+                  <h5>Horizontal Words ({wordList.filter(w => w.direction === 'horizontal' && !getWordClueConnection(w)).length})</h5>
+                  <div className="words-grid">
+                    {wordList
+                      .filter(word => word.direction === 'horizontal' && !getWordClueConnection(word))
+                      .sort((a, b) => a.word.localeCompare(b.word))
+                      .map((word, index) => {
+                        const isSelected = selectedWordForLinking?.startRow === word.startRow && 
+                                          selectedWordForLinking?.startCol === word.startCol && 
+                                          selectedWordForLinking?.direction === word.direction;
+                        
+                        return (
+                          <div key={`h-unlinked-${index}`} className={`word-item ${word.valid === true ? 'valid' : word.valid === false ? 'invalid' : 'unknown'} ${isSelected ? 'selected' : ''}`}>
+                            <span className="word-text">{word.word}</span>
+                            <span className="word-position">({word.startRow + 1},{word.startCol + 1})</span>
+                            <span className="word-status">
+                              {word.valid === true ? '✓' : word.valid === false ? '✗' : '?'}
+                            </span>
+                            <div className="word-actions">
+                              <button 
+                                className="btn btn-sm btn-outline-primary"
+                                onClick={() => startWordLinking(word)}
+                                disabled={isLinkingMode}
+                                title="Link to clue"
+                              >
+                                🔗
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                </div>
+                
+                <div className="words-section">
+                  <h5>Vertical Words ({wordList.filter(w => w.direction === 'vertical' && !getWordClueConnection(w)).length})</h5>
+                  <div className="words-grid">
+                    {wordList
+                      .filter(word => word.direction === 'vertical' && !getWordClueConnection(word))
+                      .sort((a, b) => a.word.localeCompare(b.word))
+                      .map((word, index) => {
+                        const isSelected = selectedWordForLinking?.startRow === word.startRow && 
+                                          selectedWordForLinking?.startCol === word.startCol && 
+                                          selectedWordForLinking?.direction === word.direction;
+                        
+                        return (
+                          <div key={`v-unlinked-${index}`} className={`word-item ${word.valid === true ? 'valid' : word.valid === false ? 'invalid' : 'unknown'} ${isSelected ? 'selected' : ''}`}>
+                            <span className="word-text">{word.word}</span>
+                            <span className="word-position">({word.startRow + 1},{word.startCol + 1})</span>
+                            <span className="word-status">
+                              {word.valid === true ? '✓' : word.valid === false ? '✗' : '?'}
+                            </span>
+                            <div className="word-actions">
+                              <button 
+                                className="btn btn-sm btn-outline-primary"
+                                onClick={() => startWordLinking(word)}
+                                disabled={isLinkingMode}
+                                title="Link to clue"
+                              >
+                                🔗
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
-        <div className="word-list-content">
-          {wordList.length === 0 ? (
-            <div className="no-words">
-              <p>No words found yet.</p>
-              <p>Add letters to the grid to see words here.</p>
-            </div>
-          ) : (
-            <div className="words-list">
-              <div className="words-section">
-                <h5>Horizontal Words ({wordList.filter(w => w.direction === 'horizontal').length})</h5>
-                <div className="words-grid">
-                  {wordList
-                    .filter(word => word.direction === 'horizontal')
-                    .sort((a, b) => a.word.localeCompare(b.word))
-                    .map((word, index) => {
-                      const connection = getWordClueConnection(word);
-                      const isConnected = !!connection;
-                      const isSelected = selectedWordForLinking?.startRow === word.startRow && 
-                                        selectedWordForLinking?.startCol === word.startCol && 
-                                        selectedWordForLinking?.direction === word.direction;
-                      
-                      return (
-                        <div key={`h-${index}`} className={`word-item ${word.valid === true ? 'valid' : word.valid === false ? 'invalid' : 'unknown'} ${isConnected ? 'connected' : ''} ${isSelected ? 'selected' : ''}`}>
-                          <span className="word-text">{word.word}</span>
-                          <span className="word-position">({word.startRow + 1},{word.startCol + 1})</span>
-                          <span className="word-status">
-                            {word.valid === true ? '✓' : word.valid === false ? '✗' : '?'}
-                          </span>
-                          <span className="word-connection">
-                            {isConnected ? '🔗' : '○'}
-                          </span>
-                          <div className="word-actions">
-                            {isConnected ? (
+
+        {/* Linked Words */}
+        <div className="word-list-section">
+          <h4>Linked Words</h4>
+          <div className="word-list-help">
+            <p><strong>💡 Tip:</strong> Edit clue text for each linked word. Click ✗ to unlink a word.</p>
+          </div>
+          <div className="word-list-content">
+            {Array.from(wordClueConnections.values()).length === 0 ? (
+              <div className="no-words">
+                <p>No linked words yet.</p>
+                <p>Link words from the "Unlinked Words" section above.</p>
+              </div>
+            ) : (
+              <div className="words-list">
+                <div className="words-section">
+                  <h5>Horizontal Words ({Array.from(wordClueConnections.values()).filter(conn => conn.direction === 'horizontal').length})</h5>
+                  <div className="words-grid">
+                    {Array.from(wordClueConnections.values())
+                      .filter(connection => connection.direction === 'horizontal')
+                      .map((connection, index) => {
+                        const wordKey = `${connection.wordStartRow}-${connection.wordStartCol}-${connection.direction}`;
+                        const word = wordList.find(w => 
+                          w.startRow === connection.wordStartRow && 
+                          w.startCol === connection.wordStartCol && 
+                          w.direction === connection.direction
+                        );
+                        
+                        if (!word) return null;
+                        
+                        return (
+                          <div key={`h-linked-${index}`} className={`word-item linked ${word.valid === true ? 'valid' : word.valid === false ? 'invalid' : 'unknown'}`}>
+                            <span className="word-text">{word.word}</span>
+                            <span className="word-position">({word.startRow + 1},{word.startCol + 1})</span>
+                            <span className="word-status">
+                              {word.valid === true ? '✓' : word.valid === false ? '✗' : '?'}
+                            </span>
+                            <span className="word-connection">🔗</span>
+                            <div className="clue-input-container">
+                              <input
+                                type="text"
+                                value={connection.clueText}
+                                onChange={(e) => updateClueText(wordKey, e.target.value)}
+                                placeholder="Enter clue text..."
+                                className="clue-input"
+                              />
+                            </div>
+                            <div className="word-actions">
                               <button 
                                 className="btn btn-sm btn-outline-danger"
-                                onClick={() => removeWordClueConnection(`${word.startRow}-${word.startCol}-${word.direction}`)}
+                                onClick={() => removeWordClueConnection(wordKey)}
                                 title="Remove connection"
                               >
                                 ✗
                               </button>
-                            ) : (
-                              <button 
-                                className="btn btn-sm btn-outline-primary"
-                                onClick={() => startWordLinking(word)}
-                                disabled={isLinkingMode}
-                                title="Link to clue"
-                              >
-                                🔗
-                              </button>
-                            )}
+                            </div>
                           </div>
-                        </div>
-                      );
-                    })}
+                        );
+                      })}
+                  </div>
                 </div>
-              </div>
-              
-              <div className="words-section">
-                <h5>Vertical Words ({wordList.filter(w => w.direction === 'vertical').length})</h5>
-                <div className="words-grid">
-                  {wordList
-                    .filter(word => word.direction === 'vertical')
-                    .sort((a, b) => a.word.localeCompare(b.word))
-                    .map((word, index) => {
-                      const connection = getWordClueConnection(word);
-                      const isConnected = !!connection;
-                      const isSelected = selectedWordForLinking?.startRow === word.startRow && 
-                                        selectedWordForLinking?.startCol === word.startCol && 
-                                        selectedWordForLinking?.direction === word.direction;
-                      
-                      return (
-                        <div key={`v-${index}`} className={`word-item ${word.valid === true ? 'valid' : word.valid === false ? 'invalid' : 'unknown'} ${isConnected ? 'connected' : ''} ${isSelected ? 'selected' : ''}`}>
-                          <span className="word-text">{word.word}</span>
-                          <span className="word-position">({word.startRow + 1},{word.startCol + 1})</span>
-                          <span className="word-status">
-                            {word.valid === true ? '✓' : word.valid === false ? '✗' : '?'}
-                          </span>
-                          <span className="word-connection">
-                            {isConnected ? '🔗' : '○'}
-                          </span>
-                          <div className="word-actions">
-                            {isConnected ? (
+                
+                <div className="words-section">
+                  <h5>Vertical Words ({Array.from(wordClueConnections.values()).filter(conn => conn.direction === 'vertical').length})</h5>
+                  <div className="words-grid">
+                    {Array.from(wordClueConnections.values())
+                      .filter(connection => connection.direction === 'vertical')
+                      .map((connection, index) => {
+                        const wordKey = `${connection.wordStartRow}-${connection.wordStartCol}-${connection.direction}`;
+                        const word = wordList.find(w => 
+                          w.startRow === connection.wordStartRow && 
+                          w.startCol === connection.wordStartCol && 
+                          w.direction === connection.direction
+                        );
+                        
+                        if (!word) return null;
+                        
+                        return (
+                          <div key={`v-linked-${index}`} className={`word-item linked ${word.valid === true ? 'valid' : word.valid === false ? 'invalid' : 'unknown'}`}>
+                            <span className="word-text">{word.word}</span>
+                            <span className="word-position">({word.startRow + 1},{word.startCol + 1})</span>
+                            <span className="word-status">
+                              {word.valid === true ? '✓' : word.valid === false ? '✗' : '?'}
+                            </span>
+                            <span className="word-connection">🔗</span>
+                            <div className="clue-input-container">
+                              <input
+                                type="text"
+                                value={connection.clueText}
+                                onChange={(e) => updateClueText(wordKey, e.target.value)}
+                                placeholder="Enter clue text..."
+                                className="clue-input"
+                              />
+                            </div>
+                            <div className="word-actions">
                               <button 
                                 className="btn btn-sm btn-outline-danger"
-                                onClick={() => removeWordClueConnection(`${word.startRow}-${word.startCol}-${word.direction}`)}
+                                onClick={() => removeWordClueConnection(wordKey)}
                                 title="Remove connection"
                               >
                                 ✗
                               </button>
-                            ) : (
-                              <button 
-                                className="btn btn-sm btn-outline-primary"
-                                onClick={() => startWordLinking(word)}
-                                disabled={isLinkingMode}
-                                title="Link to clue"
-                              >
-                                🔗
-                              </button>
-                            )}
+                            </div>
                           </div>
-                        </div>
-                      );
-                    })}
+                        );
+                      })}
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </div>
 

@@ -1144,7 +1144,7 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     if (direction === 'vertical') {
       // For vertical words: diagonal South-East, then straight South
       // Create L-shape with equal-length segments
-      const segmentLength = cellSize * 0.4; // Shorter, more reasonable length
+      const segmentLength = cellSize * 0.25; // Increased by 25% for better visibility
       
       // First segment: 45-degree diagonal South-East
       midX = startX + segmentLength * Math.cos(Math.PI / 4); // 45 degrees
@@ -1160,7 +1160,7 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     } else {
       // For horizontal words: diagonal South-East, then straight East
       // Create L-shape with equal-length segments
-      const segmentLength = cellSize * 0.4; // Shorter, more reasonable length
+      const segmentLength = cellSize * 0.25; // Increased by 25% for better visibility
       
       // First segment: 45-degree diagonal South-East
       midX = startX + segmentLength * Math.cos(Math.PI / 4); // 45 degrees
@@ -2510,21 +2510,13 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
               // Create L-shaped path using SVG path element
               const pathData = `M ${arrowPath.startX} ${arrowPath.startY} L ${arrowPath.midX} ${arrowPath.midY} L ${arrowPath.endX} ${arrowPath.endY}`;
               
-              console.log(`🎯 Arrow ${index} coordinates:`, {
-                start: { x: arrowPath.startX, y: arrowPath.startY },
-                mid: { x: arrowPath.midX, y: arrowPath.midY },
-                end: { x: arrowPath.endX, y: arrowPath.endY },
-                direction: { x: arrowPath.dirX, y: arrowPath.dirY },
-                pathData
-              });
-              
               return (
                 <g key={index}>
                   {/* L-shaped arrow path */}
                   <path
                     d={pathData}
-                    stroke="#ff0000"
-                    strokeWidth="3"
+                    stroke="#007bff"
+                    strokeWidth="2"
                     strokeLinecap="butt"
                     strokeLinejoin="miter"
                     fill="none"
@@ -2536,7 +2528,7 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
                       ${arrowPath.endX - arrowPath.dirX * 3 - arrowPath.dirY * 3},${arrowPath.endY - arrowPath.dirY * 3 + arrowPath.dirX * 3}
                       ${arrowPath.endX - arrowPath.dirX * 3 + arrowPath.dirY * 3},${arrowPath.endY - arrowPath.dirY * 3 - arrowPath.dirX * 3}
                     `}
-                    fill="#ff0000"
+                    fill="#007bff"
                   />
                 </g>
               );

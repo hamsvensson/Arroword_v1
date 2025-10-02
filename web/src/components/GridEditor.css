@@ -1169,7 +1169,7 @@ textarea.form-control {
   flex-direction: column;
   width: 100%;
   height: 100%;
-  padding: 2px;
+  padding: 1px;
   box-sizing: border-box;
 }
 
@@ -1186,25 +1186,26 @@ textarea.form-control {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 8px;
+  font-size: 7px;
   font-weight: 600;
   color: #495057;
   text-align: center;
-  padding: 1px 2px;
-  line-height: 1.1;
+  padding: 0px 1px;
+  line-height: 1.0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  word-wrap: break-word;
+  white-space: normal;
   background: rgba(255, 255, 255, 0.1);
-  border-radius: 2px;
-  margin: 1px 0;
+  border-radius: 1px;
+  margin: 0px;
+  min-height: 0;
 }
 
 .clue-divider {
   height: 1px;
   background: #333;
-  margin: 1px 4px;
-  width: calc(100% - 8px);
+  margin: 0px 2px;
+  width: calc(100% - 4px);
   flex-shrink: 0;
 }
 

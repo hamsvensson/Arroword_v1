@@ -130,7 +130,7 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     
     // Add a small delay to prevent rapid successive calls
     const timeoutId = setTimeout(() => {
-      validateAllWords(grid);
+    validateAllWords(grid);
     }, 100);
     
     return () => clearTimeout(timeoutId);
@@ -1064,8 +1064,8 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     });
   };
 
-  // Calculate arrow path from clue cell to word start
-  const calculateArrowPath = (clueRow: number, clueCol: number, wordStartRow: number, wordStartCol: number) => {
+  // Calculate arrow path from clue cell to word start with directional indication
+  const calculateArrowPath = (clueRow: number, clueCol: number, wordStartRow: number, wordStartCol: number, direction: 'horizontal' | 'vertical') => {
     const cellSize = 40; // Same as CSS grid-cell width/height
     const cellSpacing = 1; // Border width
     
@@ -1075,30 +1075,113 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     const wordCenterX = wordStartCol * (cellSize + cellSpacing) + cellSize / 2;
     const wordCenterY = wordStartRow * (cellSize + cellSpacing) + cellSize / 2;
     
-    // Calculate arrow direction and end point
-    const deltaX = wordCenterX - clueCenterX;
-    const deltaY = wordCenterY - clueCenterY;
-    const distance = Math.sqrt(deltaX * deltaX + deltaY * deltaY);
+    // Calculate relative position (South-East, North-West, etc.)
+    const deltaRow = wordStartRow - clueRow;
+    const deltaCol = wordStartCol - clueCol;
     
-    // Normalize direction
-    const dirX = deltaX / distance;
-    const dirY = deltaY / distance;
+    // Calculate arrow path based on direction
+    let startX, startY, endX, endY, dirX, dirY;
     
-    // Calculate start point (edge of clue cell)
-    const clueRadius = cellSize / 2 - 2; // Small margin from edge
-    const clueStartX = clueCenterX + dirX * clueRadius;
-    const clueStartY = clueCenterY + dirY * clueRadius;
+    if (direction === 'vertical') {
+      // For vertical words: diagonal South-East, then straight South
+      if (deltaRow > 0 && deltaCol > 0) {
+        // Word is South-East of clue
+        startX = clueCenterX + cellSize * 0.3; // Start from South-East edge
+        startY = clueCenterY + cellSize * 0.3;
+        endX = wordCenterX; // End at word center
+        endY = wordCenterY - cellSize * 0.3; // End above word center
+        dirX = 0; // Final direction is straight South
+        dirY = 1;
+      } else if (deltaRow > 0 && deltaCol < 0) {
+        // Word is South-West of clue
+        startX = clueCenterX - cellSize * 0.3;
+        startY = clueCenterY + cellSize * 0.3;
+        endX = wordCenterX;
+        endY = wordCenterY - cellSize * 0.3;
+        dirX = 0;
+        dirY = 1;
+      } else {
+        // Fallback to direct line
+        startX = clueCenterX;
+        startY = clueCenterY + cellSize * 0.3;
+        endX = wordCenterX;
+        endY = wordCenterY - cellSize * 0.3;
+        dirX = 0;
+        dirY = 1;
+      }
+    } else {
+      // For horizontal words: diagonal South-East, then straight East
+      if (deltaRow > 0 && deltaCol > 0) {
+        // Word is South-East of clue
+        startX = clueCenterX + cellSize * 0.3;
+        startY = clueCenterY + cellSize * 0.3;
+        endX = wordCenterX - cellSize * 0.3; // End left of word center
+        endY = wordCenterY;
+        dirX = 1; // Final direction is straight East
+        dirY = 0;
+      } else if (deltaRow < 0 && deltaCol > 0) {
+        // Word is North-East of clue
+        startX = clueCenterX + cellSize * 0.3;
+        startY = clueCenterY - cellSize * 0.3;
+        endX = wordCenterX - cellSize * 0.3;
+        endY = wordCenterY;
+        dirX = 1;
+        dirY = 0;
+      } else {
+        // Fallback to direct line
+        startX = clueCenterX + cellSize * 0.3;
+        startY = clueCenterY;
+        endX = wordCenterX - cellSize * 0.3;
+        endY = wordCenterY;
+        dirX = 1;
+        dirY = 0;
+      }
+    }
     
-    // Calculate end point (edge of word cell)
-    const wordRadius = cellSize / 2 - 2; // Small margin from edge
-    const wordEndX = wordCenterX - dirX * wordRadius;
-    const wordEndY = wordCenterY - dirY * wordRadius;
+    // Calculate L-shaped arrow with sharp 90-degree turn
+    let midX, midY;
+    
+    if (direction === 'vertical') {
+      // For vertical words: diagonal South-East, then straight South
+      // Create L-shape with equal-length segments
+      const segmentLength = cellSize * 0.4; // Shorter, more reasonable length
+      
+      // First segment: 45-degree diagonal South-East
+      midX = startX + segmentLength * Math.cos(Math.PI / 4); // 45 degrees
+      midY = startY + segmentLength * Math.sin(Math.PI / 4); // 45 degrees
+      
+      // Second segment: straight South from diagonal end to word
+      endX = midX; // Same X as mid point (straight down)
+      endY = midY + segmentLength; // Same length straight down
+      
+      // Update direction vectors for arrow head (pointing South)
+      dirX = 0; // No horizontal movement
+      dirY = 1; // Pointing South (down)
+    } else {
+      // For horizontal words: diagonal South-East, then straight East
+      // Create L-shape with equal-length segments
+      const segmentLength = cellSize * 0.4; // Shorter, more reasonable length
+      
+      // First segment: 45-degree diagonal South-East
+      midX = startX + segmentLength * Math.cos(Math.PI / 4); // 45 degrees
+      midY = startY + segmentLength * Math.sin(Math.PI / 4); // 45 degrees
+      
+      // Second segment: straight East from diagonal end to word
+      endX = midX + segmentLength; // Same length straight right
+      endY = midY; // Same Y as mid point (straight right)
+      
+      // Update direction vectors for arrow head (pointing East)
+      dirX = 1; // Pointing East (right)
+      dirY = 0; // No vertical movement
+    }
     
     return {
-      startX: clueStartX,
-      startY: clueStartY,
-      endX: wordEndX,
-      endY: wordEndY,
+      startX,
+      startY,
+      midX,
+      midY,
+      endX,
+      endY,
       dirX,
       dirY
     };
@@ -1256,8 +1339,8 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
       if (trimmedValue.length > 1) {
         // If more than one character, take only the first one
         const singleChar = trimmedValue.charAt(0);
-        newGrid[row][col] = {
-          type: 'letter',
+      newGrid[row][col] = {
+        type: 'letter',
           value: singleChar
         };
       } else if (trimmedValue.length === 1) {
@@ -1468,8 +1551,8 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
       if (clueCell.type === 'clue' && clueCell.value.trim()) {
         const clueId = `clue-${clueRow}-${clueCol}`;
         const answerDirection: 'across' | 'down' = direction === 'horizontal' ? 'across' : 'down';
-        let answerCells: Array<{ row: number; col: number }> = [];
-        let answer = '';
+          let answerCells: Array<{ row: number; col: number }> = [];
+          let answer = '';
 
         // Calculate answer sequence based on the linked word
         if (direction === 'horizontal') {
@@ -1488,17 +1571,17 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
             answer += grid[currentRow][wordStartCol].value || '';
             currentRow++;
           }
-        }
+          }
 
-        if (answerCells.length > 0) {
-          clues.push({
-            id: clueId,
+          if (answerCells.length > 0) {
+            clues.push({
+              id: clueId,
             text: clueCell.value,
-            answer: answer,
+              answer: answer,
             direction: answerDirection,
             startRow: wordStartRow,
             startCol: wordStartCol,
-            length: answerCells.length,
+              length: answerCells.length,
             clueCellRow: clueRow,
             clueCellCol: clueCol,
             answerCells: answerCells
@@ -2420,29 +2503,40 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
                 connection.clueRow, 
                 connection.clueCol, 
                 connection.wordStartRow, 
-                connection.wordStartCol
+                connection.wordStartCol,
+                connection.direction
               );
+              
+              // Create L-shaped path using SVG path element
+              const pathData = `M ${arrowPath.startX} ${arrowPath.startY} L ${arrowPath.midX} ${arrowPath.midY} L ${arrowPath.endX} ${arrowPath.endY}`;
+              
+              console.log(`🎯 Arrow ${index} coordinates:`, {
+                start: { x: arrowPath.startX, y: arrowPath.startY },
+                mid: { x: arrowPath.midX, y: arrowPath.midY },
+                end: { x: arrowPath.endX, y: arrowPath.endY },
+                direction: { x: arrowPath.dirX, y: arrowPath.dirY },
+                pathData
+              });
               
               return (
                 <g key={index}>
-                  {/* Arrow line */}
-                  <line
-                    x1={arrowPath.startX}
-                    y1={arrowPath.startY}
-                    x2={arrowPath.endX}
-                    y2={arrowPath.endY}
-                    stroke="#007bff"
-                    strokeWidth="2"
-                    strokeLinecap="round"
+                  {/* L-shaped arrow path */}
+                  <path
+                    d={pathData}
+                    stroke="#ff0000"
+                    strokeWidth="3"
+                    strokeLinecap="butt"
+                    strokeLinejoin="miter"
+                    fill="none"
                   />
                   {/* Arrow head */}
                   <polygon
                     points={`
-                      ${arrowPath.endX},${arrowPath.endY}
-                      ${arrowPath.endX - arrowPath.dirX * 8 - arrowPath.dirY * 4},${arrowPath.endY - arrowPath.dirY * 8 + arrowPath.dirX * 4}
-                      ${arrowPath.endX - arrowPath.dirX * 8 + arrowPath.dirY * 4},${arrowPath.endY - arrowPath.dirY * 8 - arrowPath.dirX * 4}
+                      ${arrowPath.endX + arrowPath.dirX * 6},${arrowPath.endY + arrowPath.dirY * 6}
+                      ${arrowPath.endX - arrowPath.dirX * 3 - arrowPath.dirY * 3},${arrowPath.endY - arrowPath.dirY * 3 + arrowPath.dirX * 3}
+                      ${arrowPath.endX - arrowPath.dirX * 3 + arrowPath.dirY * 3},${arrowPath.endY - arrowPath.dirY * 3 - arrowPath.dirX * 3}
                     `}
-                    fill="#007bff"
+                    fill="#ff0000"
                   />
                 </g>
               );
@@ -2538,8 +2632,8 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
                         </div>
                       )}
                     </div>
-                    ) : cell.type === 'clue' ? (
-                      <div className="clue-cell">
+                  ) : cell.type === 'clue' ? (
+                    <div className="clue-cell">
                         {(() => {
                           // Find all connections for this clue cell
                           const connections = Array.from(wordClueConnections.values()).filter(conn => 
@@ -2568,15 +2662,15 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
                               const connection = connections[0];
                               const wordKey = `${connection.wordStartRow}-${connection.wordStartCol}-${connection.direction}`;
                               return (
-                                <input
-                                  type="text"
+                      <input
+                        type="text"
                                   value={connection.clueText}
                                   onChange={(e) => updateClueText(wordKey, e.target.value)}
-                                  onKeyDown={(e) => handleCellKeyDown(rowIndex, colIndex, e)}
-                                  placeholder="Clue"
-                                  className="clue-input"
-                                  maxLength={20}
-                                />
+                        onKeyDown={(e) => handleCellKeyDown(rowIndex, colIndex, e)}
+                        placeholder="Clue"
+                        className="clue-input"
+                        maxLength={20}
+                      />
                               );
                             } else {
                               // Multiple words - show structured multi-clue layout
@@ -2589,7 +2683,7 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
                                       <div key={wordKey} className="clue-section">
                                         <div className="clue-text-display">
                                           {connection.clueText || 'Clue'}
-                                        </div>
+                      </div>
                                         {index < connections.length - 1 && (
                                           <div className="clue-divider"></div>
                                         )}
@@ -2614,7 +2708,7 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
                             );
                           }
                         })()}
-                      </div>
+                    </div>
                   ) : (
                     <div className="clue-extension-cell">
                       {/* Extension cells are blank - no input, just visual */}
@@ -3171,7 +3265,7 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
           </div>
         </div>
       )}
-
+      
       {/* Suggestion Cell Selection Controls */}
       {isSelectionMode && (
         <div className="multi-select-controls">

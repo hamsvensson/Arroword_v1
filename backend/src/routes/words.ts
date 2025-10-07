@@ -193,7 +193,7 @@ function parsePattern(pattern: string) {
   };
 }
 
-// GET /api/words/validate - Validate if a word exists in the database
+// GET /api/words/validate - Validate if a word exists in the database or can be extended
 router.get('/validate', async (req, res) => {
   console.log('\n✅ === WORD VALIDATION API CALL ===');
   console.log('📥 Request received at:', new Date().toISOString());
@@ -222,37 +222,73 @@ router.get('/validate', async (req, res) => {
       });
     }
     
-    // Check if word exists in database
-    const sql = `
+    const pool = getPool();
+    const upperWord = wordStr.toUpperCase();
+    
+    // First, check if the complete word exists in database
+    const completeWordSql = `
       SELECT word, length, category, difficulty, frequency_score
       FROM words 
       WHERE language = ? AND word = ?
       LIMIT 1
     `;
     
-    const params = [language, wordStr.toUpperCase()];
+    console.log('🗄️  Checking complete word:', upperWord);
+    const [completeRows] = await pool.query(completeWordSql, [language, upperWord]);
+    const completeResults = completeRows as any[];
     
-    console.log('🗄️  SQL query:', sql);
-    console.log('🗄️  SQL parameters:', params);
+    if (completeResults.length > 0) {
+      console.log('✅ Complete word found in database');
+      return res.json({
+        valid: true,
+        word: wordStr,
+        wordData: completeResults[0],
+        reason: 'Word found in database',
+        extendable: false
+      });
+    }
     
-    const pool = getPool();
-    console.log('🔌 Database pool obtained, executing query...');
+    // If not a complete word, check if it can be extended into valid words
+    console.log('🔍 Complete word not found, checking if extendable...');
     
-    const [rows] = await pool.query(sql, params);
-    console.log('✅ Database query executed successfully');
-    console.log('📊 Raw database result:', rows);
+    const extendableSql = `
+      SELECT COUNT(*) as count
+      FROM words 
+      WHERE language = ? AND word LIKE ? AND length >= ?
+    `;
     
-    const results = rows as any[];
-    const isValid = results.length > 0;
+    const likePattern = upperWord + '%';
+    const extendableParams = [language, likePattern, upperWord.length];
     
-    console.log('📝 Validation result:', { valid: isValid, word: wordStr });
-    console.log('✅ === END WORD VALIDATION API CALL ===\n');
+    console.log('🗄️  Extendable SQL query:', extendableSql);
+    console.log('🗄️  Extendable parameters:', extendableParams);
     
+    const [extendableRows] = await pool.query(extendableSql, extendableParams);
+    const extendableResults = extendableRows as any[];
+    const extendableCount = extendableResults[0].count;
+    
+    console.log('📊 Extendable count:', extendableCount);
+    
+    if (extendableCount > 0) {
+      console.log('⚠️  Word can be extended into valid words');
+      return res.json({
+        valid: 'extendable',
+        word: wordStr,
+        wordData: null,
+        reason: `Can be extended into ${extendableCount} valid word(s)`,
+        extendable: true,
+        extendableCount: extendableCount
+      });
+    }
+    
+    // Word is neither complete nor extendable
+    console.log('❌ Word is not complete and cannot be extended');
     return res.json({
-      valid: isValid,
+      valid: false,
       word: wordStr,
-      wordData: isValid ? results[0] : null,
-      reason: isValid ? 'Word found in database' : 'Word not found in database'
+      wordData: null,
+      reason: 'Word not found and cannot be extended into valid words',
+      extendable: false
     });
     
   } catch (error) {
@@ -324,7 +360,7 @@ router.post('/suggestions/contextual', async (req, res) => {
       };
       
       console.log('🎯 Generated pattern from selected cells:', targetPattern);
-      console.log('🎯 Skipping constraint analysis for manual cell selection');
+      console.log('🎯 Will perform intersecting word validation for manual cell selection');
     } else {
       // Use automatic pattern detection with constraint analysis
       constraints = analyzeGridConstraints(grid, targetPosition, direction);
@@ -350,7 +386,8 @@ router.post('/suggestions/contextual', async (req, res) => {
     constraints, 
     language, 
     limit,
-    grid
+    grid,
+    selectedCells
   );
     
     console.log('📊 Found suggestions:', suggestions.length);
@@ -588,7 +625,8 @@ async function findConstrainedSuggestions(
   constraints: any[],
   language: string,
   limit: number,
-  grid: any[][]
+  grid: any[][],
+  selectedCells?: any[]
 ) {
   console.log('\n🔍 === FINDING CONSTRAINED SUGGESTIONS ===');
   console.log('🎯 Target pattern:', targetPattern);
@@ -631,9 +669,11 @@ async function findConstrainedSuggestions(
   // Filter candidates based on constraints (or return all if no constraints)
   const validSuggestions: any[] = [];
   
-  if (constraints.length === 0) {
-    // No constraints - but still validate intersecting words for manual selection
-    console.log('🎯 No constraints - validating intersecting words for manual selection');
+  // Always validate intersecting words for manual cell selection, or when there are no constraints
+  const shouldValidateIntersecting = constraints.length === 0 || (selectedCells && selectedCells.length > 0);
+  
+  if (shouldValidateIntersecting) {
+    console.log('🎯 Validating intersecting words for manual selection or no constraints');
     
     for (const candidate of candidates) {
       console.log(`🔍 Checking candidate: "${candidate.word}"`);

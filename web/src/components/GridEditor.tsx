@@ -7,6 +7,7 @@ interface GridCell {
   clueId?: string;
   arrowDirection?: 'up' | 'down' | 'left' | 'right'; // Only for clue-extension cells
   extendedFrom?: { row: number; col: number }; // Reference to the main clue cell
+  directionChange?: 'horizontal-to-vertical' | 'vertical-to-horizontal'; // For letter cells with direction changers
 }
 
 interface GridEditorProps {
@@ -31,6 +32,8 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
   const [cellType, setCellType] = useState<'letter' | 'clue' | 'clue-extension'>('letter');
   const [typingDirection, setTypingDirection] = useState<'horizontal' | 'vertical'>('horizontal');
   const [arrowDirection, setArrowDirection] = useState<'up' | 'down' | 'left' | 'right' | 'up-right' | 'down-right' | 'right-down' | 'left-down'>('right');
+  const [isDirectionChangerMode, setIsDirectionChangerMode] = useState<boolean>(false);
+  const [directionChangerType, setDirectionChangerType] = useState<'horizontal-to-vertical' | 'vertical-to-horizontal'>('horizontal-to-vertical');
   const [contextMenu, setContextMenu] = useState<{ row: number; col: number; x: number; y: number } | null>(null);
   const [editingClueId, setEditingClueId] = useState<string | null>(null);
   const [editingClueText, setEditingClueText] = useState<string>('');
@@ -70,19 +73,23 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
   const [selectedCellsForSuggestions, setSelectedCellsForSuggestions] = useState<Array<{row: number, col: number}>>([]);
   const [isSelectionMode, setIsSelectionMode] = useState<boolean>(false);
 
-  // Word validation state - now supports dual validation (horizontal + vertical)
+  // Word validation state - now supports dual validation (horizontal + vertical) with extendable state
   const [wordValidation, setWordValidation] = useState<Map<string, {
     horizontal: {
-      valid: boolean | null;
+      valid: boolean | 'extendable' | null;
       word: string;
       wordData?: any;
       reason: string;
+      extendable?: boolean;
+      extendableCount?: number;
     };
     vertical: {
-      valid: boolean | null;
+      valid: boolean | 'extendable' | null;
       word: string;
       wordData?: any;
       reason: string;
+      extendable?: boolean;
+      extendableCount?: number;
     };
   }>>(new Map());
   const [isValidating, setIsValidating] = useState<boolean>(false);
@@ -136,10 +143,9 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     return () => clearTimeout(timeoutId);
   }, [grid]);
 
-  // Detect word pattern for suggestions
+  // Detect word pattern for suggestions - proper horizontal/vertical detection
   const detectWordPattern = (startRow: number, startCol: number, direction: 'horizontal' | 'vertical', currentGrid: GridCell[][]) => {
-    const pattern: string[] = [];
-    const positions: Array<{ row: number; col: number }> = [];
+    console.log(`🔍 detectWordPattern called: (${startRow}, ${startCol}) direction: ${direction}`);
     
     // Add safety checks
     if (!currentGrid || !Array.isArray(currentGrid) || currentGrid.length === 0) {
@@ -162,54 +168,122 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
       };
     }
     
+    const pattern: string[] = [];
+    const positions: Array<{ row: number; col: number }> = [];
+    let hasEmptyCells = false;
+    
     if (direction === 'horizontal') {
-      // Find the start of the word (go left until we hit a boundary, non-letter cell, or empty cell)
-      let currentCol = startCol;
-      while (currentCol > 0 && currentGrid[startRow] && currentGrid[startRow][currentCol - 1] && currentGrid[startRow][currentCol - 1].type === 'letter' && currentGrid[startRow][currentCol - 1].value && currentGrid[startRow][currentCol - 1].value.trim()) {
-        currentCol--;
+      // Find the start of the horizontal word
+      let col = startCol;
+      while (col > 0 && currentGrid[startRow] && currentGrid[startRow][col - 1] && currentGrid[startRow][col - 1].type === 'letter') {
+        col--;
       }
       
-      // Build pattern going right - stop at empty cells (they act as word separators)
-      while (currentCol < currentGrid[startRow].length && currentGrid[startRow] && currentGrid[startRow][currentCol] && currentGrid[startRow][currentCol].type === 'letter' && currentGrid[startRow][currentCol].value && currentGrid[startRow][currentCol].value.trim()) {
-        const cell = currentGrid[startRow][currentCol];
-        pattern.push(cell.value);
-        positions.push({ row: startRow, col: currentCol });
-        currentCol++;
+      // Build the word going right
+      while (col < currentGrid[startRow].length && currentGrid[startRow] && currentGrid[startRow][col] && currentGrid[startRow][col].type === 'letter') {
+        const cell = currentGrid[startRow][col];
+        if (cell.value && cell.value.trim()) {
+          pattern.push(cell.value);
+          positions.push({ row: startRow, col });
+        } else {
+          hasEmptyCells = true;
+        }
+        col++;
       }
     } else {
-      // Find the start of the word (go up until we hit a boundary, non-letter cell, or empty cell)
-      let currentRow = startRow;
-      while (currentRow > 0 && currentGrid[currentRow - 1] && currentGrid[currentRow - 1][startCol] && currentGrid[currentRow - 1][startCol].type === 'letter' && currentGrid[currentRow - 1][startCol].value && currentGrid[currentRow - 1][startCol].value.trim()) {
-        currentRow--;
+      // Find the start of the vertical word
+      let row = startRow;
+      while (row > 0 && currentGrid[row - 1] && currentGrid[row - 1][startCol] && currentGrid[row - 1][startCol].type === 'letter') {
+        row--;
       }
       
-      // Build pattern going down - stop at empty cells (they act as word separators)
-      while (currentRow < currentGrid.length && currentGrid[currentRow] && currentGrid[currentRow][startCol] && currentGrid[currentRow][startCol].type === 'letter' && currentGrid[currentRow][startCol].value && currentGrid[currentRow][startCol].value.trim()) {
-        const cell = currentGrid[currentRow][startCol];
-        pattern.push(cell.value);
-        positions.push({ row: currentRow, col: startCol });
-        currentRow++;
+      // Build the word going down
+      while (row < currentGrid.length && currentGrid[row] && currentGrid[row][startCol] && currentGrid[row][startCol].type === 'letter') {
+        const cell = currentGrid[row][startCol];
+        if (cell.value && cell.value.trim()) {
+          pattern.push(cell.value);
+          positions.push({ row, col: startCol });
+        } else {
+          hasEmptyCells = true;
+        }
+        row++;
       }
     }
     
-    // Since we stop at empty cells, there are no gaps in the pattern
-    const hasEmptyCells = false;
-    const isComplete = pattern.length >= 2;
+    const result = {
+      pattern: pattern.join(''),
+      positions,
+      hasEmptyCells,
+      isComplete: pattern.length >= 2 && !hasEmptyCells
+    };
+    
+    console.log(`🔍 detectWordPattern result: (${startRow}, ${startCol}) direction: ${direction}`, result);
+    return result;
+  };
+
+  // New function to detect complete words including direction changers
+  const detectCompleteWordWithDirectionChanges = (startRow: number, startCol: number, currentGrid: GridCell[][]) => {
+    const pattern: string[] = [];
+    const positions: Array<{ row: number; col: number }> = [];
+    const visited = new Set<string>();
+    
+    const explore = (row: number, col: number, currentDirection: 'horizontal' | 'vertical') => {
+      const key = `${row}-${col}`;
+      if (visited.has(key)) return;
+      
+      const cell = currentGrid[row]?.[col];
+      if (!cell || cell.type !== 'letter' || !cell.value || !cell.value.trim()) return;
+      
+      visited.add(key);
+      pattern.push(cell.value);
+      positions.push({ row, col });
+      
+      // Check if this cell has a direction changer
+      if (cell.directionChange) {
+        if (cell.directionChange === 'horizontal-to-vertical' && currentDirection === 'horizontal') {
+          // Change direction to vertical and continue
+          explore(row + 1, col, 'vertical');
+        } else if (cell.directionChange === 'vertical-to-horizontal' && currentDirection === 'vertical') {
+          // Change direction to horizontal and continue
+          explore(row, col + 1, 'horizontal');
+        }
+      } else {
+        // Continue in the same direction
+        if (currentDirection === 'horizontal') {
+          explore(row, col + 1, 'horizontal');
+        } else {
+          explore(row + 1, col, 'vertical');
+        }
+      }
+    };
+    
+    // Start exploring from the initial cell
+    explore(startRow, startCol, 'horizontal');
+    
+    // If we didn't find much horizontally, try vertically
+    if (pattern.length < 2) {
+      pattern.length = 0;
+      positions.length = 0;
+      visited.clear();
+      explore(startRow, startCol, 'vertical');
+    }
     
     return {
       pattern: pattern.join(''),
       positions,
-      hasEmptyCells,
-      isComplete
+      hasEmptyCells: false,
+      isComplete: pattern.length >= 2
     };
   };
 
   // Validate a single word
   const validateWord = async (word: string): Promise<{
-    valid: boolean | null;
+    valid: boolean | 'extendable' | null;
     word: string;
     wordData?: any;
     reason: string;
+    extendable?: boolean;
+    extendableCount?: number;
   }> => {
     console.log('\n✅ === VALIDATING WORD ===');
     console.log('🔤 Word to validate:', word);
@@ -432,16 +506,20 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     try {
       const validationMap = new Map<string, {
         horizontal: {
-          valid: boolean | null;
+          valid: boolean | 'extendable' | null;
           word: string;
           wordData?: any;
           reason: string;
+          extendable?: boolean;
+          extendableCount?: number;
         };
         vertical: {
-          valid: boolean | null;
+          valid: boolean | 'extendable' | null;
           word: string;
           wordData?: any;
           reason: string;
+          extendable?: boolean;
+          extendableCount?: number;
         };
       }>();
       
@@ -452,129 +530,68 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
           if (cell.type === 'letter' && cell.value) {
             const key = `${row}-${col}`;
             
-            // Get horizontal word at this position
+            
+            // Validate horizontal and vertical words separately
+            let horizontalValidation: {
+              valid: boolean | 'extendable' | null;
+              word: string;
+              wordData?: any;
+              reason: string;
+              extendable?: boolean;
+              extendableCount?: number;
+            } = { valid: null, word: '', wordData: undefined, reason: 'No word detected', extendable: false, extendableCount: 0 };
+            
+            let verticalValidation: {
+              valid: boolean | 'extendable' | null;
+              word: string;
+              wordData?: any;
+              reason: string;
+              extendable?: boolean;
+              extendableCount?: number;
+            } = { valid: null, word: '', wordData: undefined, reason: 'No word detected', extendable: false, extendableCount: 0 };
+            
+            // Detect horizontal word at this position
             const horizontalPattern = detectWordPattern(row, col, 'horizontal', currentGrid);
-            const horizontalWord = horizontalPattern.pattern;
+            if (horizontalPattern.pattern.length >= 2) {
+              horizontalValidation = await validateWord(horizontalPattern.pattern);
+              horizontalValidation.word = horizontalPattern.pattern;
+              console.log(`🔍 Horizontal word validation at (${row}, ${col}):`, {
+                word: horizontalPattern.pattern,
+                valid: horizontalValidation.valid,
+                reason: horizontalValidation.reason
+              });
+            }
             
-            // Get vertical word at this position
+            // Detect vertical word at this position
             const verticalPattern = detectWordPattern(row, col, 'vertical', currentGrid);
-            const verticalWord = verticalPattern.pattern;
-            
-            // Debug vertical word detection for KRYOLAN
-            if (verticalWord.includes('KRYOLAN') || (verticalWord.includes('K') && verticalWord.length >= 7)) {
-              console.log(`🔍 VERTICAL WORD DEBUG at (${row}, ${col}):`, {
-                verticalPattern,
-                verticalWord,
-                cellValue: currentGrid[row][col]?.value,
-                patternLength: verticalWord.length,
-                hasEmptyCells: verticalPattern.hasEmptyCells
+            if (verticalPattern.pattern.length >= 2) {
+              verticalValidation = await validateWord(verticalPattern.pattern);
+              verticalValidation.word = verticalPattern.pattern;
+              console.log(`🔍 Vertical word validation at (${row}, ${col}):`, {
+                word: verticalPattern.pattern,
+                valid: verticalValidation.valid,
+                reason: verticalValidation.reason
               });
             }
-            
-            // Debug all vertical words that are 7+ characters
-            if (verticalWord.length >= 7) {
-              console.log(`🔍 LONG VERTICAL WORD at (${row}, ${col}):`, {
-                verticalWord,
-                length: verticalWord.length,
-                hasEmptyCells: verticalPattern.hasEmptyCells,
-                cellValue: currentGrid[row][col]?.value
-              });
-            }
-            
-            // Debug all vertical words for the KRYOLAN column (assuming it's around column 7)
-            if (col === 7 && verticalWord.length >= 2) {
-              console.log(`🔍 COLUMN 7 VERTICAL WORD at (${row}, ${col}):`, {
-                verticalWord,
-                length: verticalWord.length,
-                hasEmptyCells: verticalPattern.hasEmptyCells,
-                cellValue: currentGrid[row][col]?.value,
-                positions: verticalPattern.positions
-              });
-            }
-            
-            console.log(`🔍 Cell (${row}, ${col}): H="${horizontalWord}", V="${verticalWord}"`);
-            
-            // Validate horizontal word (always validate, but handle incomplete words differently)
-            const horizontalValidation = horizontalWord.length >= 2
-              ? await validateWord(horizontalWord)
-              : { valid: null, word: horizontalWord, reason: 'Word too short' };
-            
-            // Validate vertical word (always validate, but handle incomplete words differently)
-            const verticalValidation = verticalWord.length >= 2
-              ? await validateWord(verticalWord)
-              : { valid: null, word: verticalWord, reason: 'Word too short' };
-            
-            // Log validation results for debugging
-            console.log(`🔍 Cell (${row}, ${col}) validation results:`, {
-              horizontal: { word: horizontalWord, valid: horizontalValidation.valid, reason: horizontalValidation.reason },
-              vertical: { word: verticalWord, valid: verticalValidation.valid, reason: verticalValidation.reason }
-            });
-            
-            // Special debugging for KRYOLAN
-            if (horizontalWord === 'KRYOLAN' || verticalWord === 'KRYOLAN') {
-              console.log(`🚨 KRYOLAN DETECTED at (${row}, ${col}):`, {
-                horizontalWord,
-                verticalWord,
-                horizontalValidation,
-                verticalValidation
-              });
-            }
-            
-            // Special debugging for IAKTTA
-            if (horizontalWord === 'IAKTTA' || verticalWord === 'IAKTTA') {
-              console.log(`🚨 IAKTTA DETECTED at (${row}, ${col}):`, {
-                horizontalWord,
-                verticalWord,
-                horizontalPattern,
-                verticalPattern,
-                horizontalValidation,
-                verticalValidation,
-                horizontalIsComplete: horizontalPattern.isComplete,
-                verticalIsComplete: verticalPattern.isComplete,
-                horizontalHasEmptyCells: horizontalPattern.hasEmptyCells,
-                verticalHasEmptyCells: verticalPattern.hasEmptyCells
-              });
-            }
-            
-            // Debug all validations for debugging
-            if (horizontalWord.length >= 7 || verticalWord.length >= 7) {
-              console.log(`🔍 LONG WORD VALIDATION at (${row}, ${col}):`, {
-                horizontal: { word: horizontalWord, valid: horizontalValidation.valid, reason: horizontalValidation.reason },
-                vertical: { word: verticalWord, valid: verticalValidation.valid, reason: verticalValidation.reason }
-              });
-            }
-            
-            // Since we stop at empty cells, we can always show validation results
-            const finalHorizontalValid = horizontalValidation.valid;
-            const finalVerticalValid = verticalValidation.valid;
             
             validationMap.set(key, {
               horizontal: {
-                valid: finalHorizontalValid,
+                valid: horizontalValidation.valid,
                 word: horizontalValidation.word,
                 wordData: horizontalValidation.wordData,
-                reason: horizontalValidation.reason
+                reason: horizontalValidation.reason,
+                extendable: horizontalValidation.extendable || false,
+                extendableCount: horizontalValidation.extendableCount || 0
               },
               vertical: {
-                valid: finalVerticalValid,
+                valid: verticalValidation.valid,
                 word: verticalValidation.word,
                 wordData: verticalValidation.wordData,
-                reason: verticalValidation.reason
+                reason: verticalValidation.reason,
+                extendable: verticalValidation.extendable || false,
+                extendableCount: verticalValidation.extendableCount || 0
               }
             });
-            
-            // Debug IAKTTA validation mapping
-            if (horizontalWord === 'IAKTTA' || verticalWord === 'IAKTTA') {
-              console.log(`🚨 IAKTTA VALIDATION MAPPING at (${row}, ${col}):`, {
-                originalHorizontalValid: horizontalValidation.valid,
-                finalHorizontalValid,
-                originalVerticalValid: verticalValidation.valid,
-                finalVerticalValid,
-                horizontalWord,
-                verticalWord,
-                key
-              });
-            }
             
             console.log(`📊 Cell (${row}, ${col}) validation:`, {
               horizontal: horizontalValidation,
@@ -641,7 +658,7 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
         const validation = await validateWord(sequence.word);
         console.log(`📊 Validation result for "${sequence.word}":`, validation);
         
-        if (!validation.valid) {
+        if (validation.valid === false) {
           console.log(`❌ Invalid word found: "${sequence.word}"`);
           console.log('🔍 === END CHECKING SUGGESTION VALIDITY (INVALID) ===\n');
           return true; // Would create invalid words
@@ -945,17 +962,25 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
 
     // Call the API with selected cells
     try {
-      // Use the simpler suggestions endpoint that we know works
-      const url = `http://localhost:3001/api/words/suggestions?pattern=${encodeURIComponent(pattern)}&limit=20`;
+      // Use the contextual suggestions endpoint with intersecting word validation
+      const url = `http://localhost:3001/api/words/suggestions/contextual`;
       
       console.log('📤 Request URL:', url);
       console.log('📤 Pattern:', pattern);
 
       const response = await fetch(url, {
-        method: 'GET',
+        method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-        }
+        },
+        body: JSON.stringify({
+          grid: grid,
+          targetPosition: sortedCells[0],
+          direction: direction,
+          selectedCells: selectedCellsForSuggestions,
+          language: 'sv',
+          limit: 20
+        })
       });
 
       if (response.ok) {
@@ -1141,8 +1166,8 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     // Calculate L-shaped arrow with sharp 90-degree turn
     let midX, midY;
     
-    if (direction === 'vertical') {
-      // For vertical words: diagonal South-East, then straight South
+    if (direction === 'vertical' && deltaRow > 0 && deltaCol > 0) {
+      // South-East-V rule: word is South-East of clue and running vertically
       // Create L-shape with equal-length segments
       const segmentLength = cellSize * 0.25; // Increased by 25% for better visibility
       
@@ -1157,8 +1182,8 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
       // Update direction vectors for arrow head (pointing South)
       dirX = 0; // No horizontal movement
       dirY = 1; // Pointing South (down)
-    } else {
-      // For horizontal words: diagonal South-East, then straight East
+    } else if (direction === 'horizontal' && deltaRow > 0 && deltaCol > 0) {
+      // South-East-H rule: word is South-East of clue and running horizontally
       // Create L-shape with equal-length segments
       const segmentLength = cellSize * 0.25; // Increased by 25% for better visibility
       
@@ -1173,6 +1198,12 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
       // Update direction vectors for arrow head (pointing East)
       dirX = 1; // Pointing East (right)
       dirY = 0; // No vertical movement
+    } else {
+      // All other cases: use simple direct line (no L-shape)
+      // Keep the original end points and direction vectors
+      // No mid-point calculation needed
+      midX = endX;
+      midY = endY;
     }
     
     return {
@@ -1328,6 +1359,25 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
       
       // Automatically switch back to letter mode after placing clue cell
       setCellType('letter');
+    }
+    
+    // If clicking in direction changer mode, toggle direction changer on letter cells
+    if (isDirectionChangerMode && grid[row][col].type === 'letter') {
+      const newGrid = [...grid];
+      const currentCell = newGrid[row][col];
+      
+      if (currentCell.directionChange) {
+        // Remove direction changer
+        delete currentCell.directionChange;
+      } else {
+        // Add direction changer with the selected type
+        currentCell.directionChange = directionChangerType;
+      }
+      
+      onGridChange(newGrid);
+      
+      // Trigger word validation to update with new direction changes
+      validateAllWords(newGrid);
     }
   };
 
@@ -2259,6 +2309,65 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
         </div>
         
         <div className="control-group">
+          <label>🎯 DIRECTION CHANGER:</label>
+          <div className="direction-changer-controls">
+            {(() => { console.log('🔍 Direction Changer controls rendering, isDirectionChangerMode:', isDirectionChangerMode); return null; })()}
+            <button 
+              className={`btn btn-sm ${isDirectionChangerMode ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => {
+                console.log('🔍 Direction Changer button clicked, current mode:', isDirectionChangerMode);
+                setIsDirectionChangerMode(!isDirectionChangerMode);
+              }}
+              title="Toggle direction changer mode - click on letter cells to add/remove direction changers"
+              style={{ 
+                fontSize: '14px', 
+                fontWeight: 'bold',
+                padding: '8px 16px',
+                border: '2px solid #007bff'
+              }}
+            >
+              {isDirectionChangerMode ? '🚫 Exit Direction Changer' : '🎯 Add Direction Changer'}
+            </button>
+            {isDirectionChangerMode && (
+              <div className="direction-changer-types">
+                <button 
+                  className={`btn btn-sm ${directionChangerType === 'horizontal-to-vertical' ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => {
+                    console.log('🔍 H→V button clicked');
+                    setDirectionChangerType('horizontal-to-vertical');
+                  }}
+                  title="Horizontal to Vertical (↴)"
+                  style={{ 
+                    fontSize: '16px', 
+                    fontWeight: 'bold',
+                    padding: '10px 20px',
+                    border: '2px solid #28a745'
+                  }}
+                >
+                  ↴ H→V
+                </button>
+                <button 
+                  className={`btn btn-sm ${directionChangerType === 'vertical-to-horizontal' ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => {
+                    console.log('🔍 V→H button clicked');
+                    setDirectionChangerType('vertical-to-horizontal');
+                  }}
+                  title="Vertical to Horizontal (↳)"
+                  style={{ 
+                    fontSize: '16px', 
+                    fontWeight: 'bold',
+                    padding: '10px 20px',
+                    border: '2px solid #28a745'
+                  }}
+                >
+                  ↳ V→H
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+        
+        <div className="control-group">
           <button 
             className="btn btn-success"
             onClick={handleSavePuzzle}
@@ -2540,7 +2649,8 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
               {row.map((cell, colIndex) => (
                 <div
                   key={`${rowIndex}-${colIndex}`}
-                  className={`grid-cell ${cell.type} ${selectedCell?.row === rowIndex && selectedCell?.col === colIndex ? 'selected' : ''} ${isAnswerCell(rowIndex, colIndex) ? 'answer-cell' : ''} ${cell.type === 'clue' && getConnectedClueCells(rowIndex, colIndex).some(c => c.type === 'clue-extension') ? 'has-extensions' : ''} ${selectedClueCells.some(selected => selected.row === rowIndex && selected.col === colIndex) ? 'multi-selected' : ''} ${selectedCellsForSuggestions.some(selected => selected.row === rowIndex && selected.col === colIndex) ? 'suggestion-selected' : ''}`}
+                  className={`grid-cell ${cell.type} ${selectedCell?.row === rowIndex && selectedCell?.col === colIndex ? 'selected' : ''} ${isAnswerCell(rowIndex, colIndex) ? 'answer-cell' : ''} ${cell.type === 'clue' && getConnectedClueCells(rowIndex, colIndex).some(c => c.type === 'clue-extension') ? 'has-extensions' : ''} ${selectedClueCells.some(selected => selected.row === rowIndex && selected.col === colIndex) ? 'multi-selected' : ''} ${selectedCellsForSuggestions.some(selected => selected.row === rowIndex && selected.col === colIndex) ? 'suggestion-selected' : ''} ${cell.type === 'letter' && cell.directionChange ? 'has-direction-changer' : ''}`}
+                  data-direction-change={cell.type === 'letter' && cell.directionChange ? cell.directionChange : undefined}
                   onClick={(e) => handleCellClick(rowIndex, colIndex, e)}
                   onContextMenu={(e) => handleCellRightClick(e, rowIndex, colIndex)}
                   data-row={rowIndex}
@@ -2589,34 +2699,44 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
                                 return null;
                               }
                               
-                              // If both validations are the same, show single icon
-                              if (horizontal.valid === vertical.valid) {
-                                return horizontal.valid === true ? (
-                                  <span className="validation-valid">✓</span>
-                                ) : horizontal.valid === false ? (
-                                  <span className="validation-invalid">✗</span>
-                                ) : null;
-                              } else {
-                                // If validations differ, show both icons (but skip null ones)
-                                const horizontalIcon = horizontal.valid === true ? '✓' : horizontal.valid === false ? '✗' : null;
-                                const verticalIcon = vertical.valid === true ? '✓' : vertical.valid === false ? '✗' : null;
-                                
-                                if (horizontalIcon && verticalIcon) {
-                                  return (
-                                    <div className="dual-validation">
-                                      <span className={`validation-horizontal ${horizontal.valid ? 'validation-valid' : 'validation-invalid'}`}>
-                                        {horizontalIcon}
-                                      </span>
-                                      <span className={`validation-vertical ${vertical.valid ? 'validation-valid' : 'validation-invalid'}`}>
-                                        {verticalIcon}
-                                      </span>
-                                    </div>
-                                  );
-                                } else if (horizontalIcon) {
-                                  return <span className={`validation-horizontal ${horizontal.valid ? 'validation-valid' : 'validation-invalid'}`}>{horizontalIcon}</span>;
-                                } else if (verticalIcon) {
-                                  return <span className={`validation-vertical ${vertical.valid ? 'validation-valid' : 'validation-invalid'}`}>{verticalIcon}</span>;
-                                }
+                              // Always show both icons when both horizontal and vertical words exist
+                              const horizontalIcon = horizontal.valid === true ? '✓' : horizontal.valid === false ? '✗' : horizontal.valid === 'extendable' ? '!' : null;
+                              const verticalIcon = vertical.valid === true ? '✓' : vertical.valid === false ? '✗' : vertical.valid === 'extendable' ? '!' : null;
+                              
+                              // If we have both horizontal and vertical validations, show them both
+                              if (horizontalIcon && verticalIcon) {
+                                return (
+                                  <div className="dual-validation">
+                                    <span className={`validation-horizontal ${
+                                      horizontal.valid === true ? 'validation-valid' : 
+                                      horizontal.valid === false ? 'validation-invalid' : 
+                                      horizontal.valid === 'extendable' ? 'validation-extendable' : ''
+                                    }`}>
+                                      {horizontalIcon}
+                                    </span>
+                                    <span className={`validation-vertical ${
+                                      vertical.valid === true ? 'validation-valid' : 
+                                      vertical.valid === false ? 'validation-invalid' : 
+                                      vertical.valid === 'extendable' ? 'validation-extendable' : ''
+                                    }`}>
+                                      {verticalIcon}
+                                    </span>
+                                  </div>
+                                );
+                              } else if (horizontalIcon) {
+                                // Only horizontal validation
+                                return <span className={`validation-horizontal ${
+                                  horizontal.valid === true ? 'validation-valid' : 
+                                  horizontal.valid === false ? 'validation-invalid' : 
+                                  horizontal.valid === 'extendable' ? 'validation-extendable' : ''
+                                }`}>{horizontalIcon}</span>;
+                              } else if (verticalIcon) {
+                                // Only vertical validation
+                                return <span className={`validation-vertical ${
+                                  vertical.valid === true ? 'validation-valid' : 
+                                  vertical.valid === false ? 'validation-invalid' : 
+                                  vertical.valid === 'extendable' ? 'validation-extendable' : ''
+                                }`}>{verticalIcon}</span>;
                               }
                             }
                             return null;

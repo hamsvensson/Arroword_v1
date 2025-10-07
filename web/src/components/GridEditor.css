@@ -26,6 +26,15 @@
   font-size: 14px;
 }
 
+/* Make Direction Changer label more visible */
+.control-group:has(.direction-changer-controls) label {
+  font-weight: bold;
+  color: #007bff;
+  font-size: 16px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
 .cell-type-buttons,
 .arrow-direction-buttons,
 .typing-direction-buttons {
@@ -138,6 +147,51 @@
   pointer-events: none;
 }
 
+/* Direction changer controls */
+.direction-changer-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  background: #f0f0f0;
+  padding: 10px;
+  border: 2px solid #007bff;
+  border-radius: 6px;
+  margin: 5px 0;
+}
+
+.direction-changer-types {
+  display: flex;
+  gap: 5px;
+}
+
+/* Direction changer indicator for letter cells */
+.grid-cell.letter.has-direction-changer::after {
+  position: absolute;
+  bottom: 2px;
+  right: 2px;
+  font-size: 10px;
+  font-weight: bold;
+  color: #0277bd;
+  background: rgba(255, 255, 255, 0.8);
+  border-radius: 50%;
+  width: 12px;
+  height: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+/* Different symbols for different direction changer types */
+.grid-cell.letter.has-direction-changer[data-direction-change="horizontal-to-vertical"]::after {
+  content: '↴';
+}
+
+.grid-cell.letter.has-direction-changer[data-direction-change="vertical-to-horizontal"]::after {
+  content: '↳';
+}
+
 /* Make extensions slightly different from main clue cells */
 .grid-cell.clue-extension {
   background: #fff3cd;
@@ -199,6 +253,11 @@
 .validation-invalid {
   color: #dc3545;
   text-shadow: 0 0 2px rgba(220, 53, 69, 0.3);
+}
+
+.validation-extendable {
+  color: #ffc107;
+  text-shadow: 0 0 2px rgba(255, 193, 7, 0.3);
 }
 
 /* Dual validation display */

@@ -2,11 +2,10 @@ import React, { useState, useEffect } from 'react';
 import './GridEditor.css';
 
 interface GridCell {
-  type: 'letter' | 'clue' | 'clue-extension';
+  type: 'letter' | 'clue';
   value: string;
   clueId?: string;
-  arrowDirection?: 'up' | 'down' | 'left' | 'right'; // Only for clue-extension cells
-  extendedFrom?: { row: number; col: number }; // Reference to the main clue cell
+  arrowDirection?: 'up' | 'down' | 'left' | 'right'; // For clue cells
   directionChange?: 'horizontal-to-vertical' | 'vertical-to-horizontal'; // For letter cells with direction changers
 }
 
@@ -29,7 +28,7 @@ interface GridEditorProps {
 
 const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpdate }) => {
   const [selectedCell, setSelectedCell] = useState<{ row: number; col: number } | null>(null);
-  const [cellType, setCellType] = useState<'letter' | 'clue' | 'clue-extension'>('letter');
+  const [cellType, setCellType] = useState<'letter' | 'clue'>('letter');
   const [typingDirection, setTypingDirection] = useState<'horizontal' | 'vertical'>('horizontal');
   const [arrowDirection, setArrowDirection] = useState<'up' | 'down' | 'left' | 'right' | 'up-right' | 'down-right' | 'right-down' | 'left-down'>('right');
   const [isDirectionChangerMode, setIsDirectionChangerMode] = useState<boolean>(false);
@@ -52,10 +51,6 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     created_at: string;
   }>>([]);
   
-  // Multi-selection state for clue merging
-  const [selectedClueCells, setSelectedClueCells] = useState<Array<{ row: number; col: number }>>([]);
-  const [isMultiSelectMode, setIsMultiSelectMode] = useState<boolean>(false);
-
   // Word suggestion state
   const [showSuggestions, setShowSuggestions] = useState<boolean>(false);
   const [suggestions, setSuggestions] = useState<Array<{
@@ -1021,7 +1016,7 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     
     const cell = grid[row][col];
     if (cell.type !== 'clue') {
-      console.log('❌ Clicked cell is not a regular clue cell (clue-extension cells cannot be linked)');
+      console.log('❌ Clicked cell is not a regular clue cell');
       return;
     }
 
@@ -1305,12 +1300,6 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
       return; // Don't do normal cell selection in suggestion mode
     }
     
-    // Handle multi-select mode
-    if (isMultiSelectMode) {
-      handleCellSelection(row, col);
-      return;
-    }
-    
     setSelectedCell({ row, col });
     
     // Show suggestions on right-click or Ctrl+click
@@ -1342,20 +1331,6 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
       
       // Trigger word validation
       validateAllWords(newGrid);
-      
-      // Automatically switch back to letter mode after placing clue cell
-      setCellType('letter');
-    }
-    
-    // If clicking in clue cell mode, convert the cell to a clue cell for linking
-    if (cellType === 'clue-extension' && grid[row][col].type !== 'clue-extension') {
-      const newGrid = [...grid];
-      newGrid[row][col] = {
-        type: 'clue-extension',
-        value: '',
-        extendedFrom: null // Will be set when merged
-      };
-      onGridChange(newGrid);
       
       // Automatically switch back to letter mode after placing clue cell
       setCellType('letter');
@@ -1655,18 +1630,16 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
   const hasValidPuzzle = () => {
     // Check if the grid has any meaningful content
     const hasClueCells = grid.some(row => row.some(cell => cell.type === 'clue'));
-    const hasClueExtensions = grid.some(row => row.some(cell => cell.type === 'clue-extension'));
     const hasLetterCells = grid.some(row => row.some(cell => cell.type === 'letter' && cell.value.trim() !== ''));
     
     console.log('hasValidPuzzle check:', {
       hasClueCells,
-      hasClueExtensions,
       hasLetterCells,
       grid: grid
     });
     
-    // Allow saving if there are either clue cells (including extensions) OR letter cells with content
-    const isValid = hasClueCells || hasClueExtensions || hasLetterCells;
+    // Allow saving if there are either clue cells OR letter cells with content
+    const isValid = hasClueCells || hasLetterCells;
     console.log('Puzzle is valid:', isValid);
     return isValid;
   };
@@ -1938,17 +1911,6 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     const newGrid = [...grid];
     newGrid[row][col] = { type: 'letter', value: '' };
     
-    // Also remove any clue extensions that were extended from this cell
-    for (let r = 0; r < newGrid.length; r++) {
-      for (let c = 0; c < newGrid[r].length; c++) {
-        if (newGrid[r][c].type === 'clue-extension' && 
-            newGrid[r][c].extendedFrom?.row === row && 
-            newGrid[r][c].extendedFrom?.col === col) {
-          newGrid[r][c] = { type: 'letter', value: '' };
-        }
-      }
-    }
-    
     onGridChange(newGrid);
     
     // Recalculate clues
@@ -1961,25 +1923,11 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     setContextMenu(null);
   };
   
-  // Remove a clue extension cell and convert it back to a letter cell
-  const removeClueExtension = (row: number, col: number) => {
-    const newGrid = [...grid];
-    newGrid[row][col] = { type: 'letter', value: '' };
-    
-    onGridChange(newGrid);
-    
-    // Recalculate clues
-    const updatedClues = calculateAnswerSequences(newGrid);
-    if (onCluesUpdate) {
-      onCluesUpdate(updatedClues);
-    }
-  };
-
   // Handle right-click to show context menu
   const handleCellRightClick = (e: React.MouseEvent, row: number, col: number) => {
     e.preventDefault();
     const cell = grid[row][col];
-    if (cell.type === 'clue' || cell.type === 'clue-extension') {
+    if (cell.type === 'clue') {
       setContextMenu({ row, col, x: e.clientX, y: e.clientY });
     }
   };
@@ -1991,8 +1939,6 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
         const cell = grid[contextMenu.row][contextMenu.col];
         if (cell.type === 'clue') {
           removeClueCell(contextMenu.row, contextMenu.col);
-        } else if (cell.type === 'clue-extension') {
-          removeClueExtension(contextMenu.row, contextMenu.col);
         }
       }
       // TODO: Add edit functionality if needed
@@ -2004,7 +1950,7 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
   const removeAllClueCells = () => {
     const newGrid = grid.map(row => 
       row.map(cell => 
-        (cell.type === 'clue' || cell.type === 'clue-extension') ? { type: 'letter', value: '' } : cell
+        cell.type === 'clue' ? { type: 'letter', value: '' } : cell
       )
     );
     onGridChange(newGrid);
@@ -2018,35 +1964,6 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
 
   // Close context menu when clicking outside
   
-  // Toggle multi-select mode for clue merging
-  const toggleMultiSelectMode = () => {
-    setIsMultiSelectMode(!isMultiSelectMode);
-    if (!isMultiSelectMode) {
-      setSelectedClueCells([]);
-    }
-  };
-  
-  // Handle cell selection for merging
-  const handleCellSelection = (row: number, col: number) => {
-    if (!isMultiSelectMode) return;
-    
-    const cell = grid[row][col];
-    if (cell.type === 'clue' || cell.type === 'clue-extension') {
-      const isAlreadySelected = selectedClueCells.some(
-        selected => selected.row === row && selected.col === col
-      );
-      
-      if (isAlreadySelected) {
-        // Deselect the cell
-        setSelectedClueCells(prev => 
-          prev.filter(selected => !(selected.row === row && selected.col === col))
-        );
-      } else {
-        // Select the cell
-        setSelectedClueCells(prev => [...prev, { row, col }]);
-      }
-    }
-  };
   
   // Handle mouse move during drag
   const handleMouseMove = (e: React.MouseEvent) => {
@@ -2111,116 +2028,9 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
     if (cell.type === 'clue') {
       // Add the main clue cell
       connected.push({ row, col, type: 'clue' });
-      
-      // Find all extensions that reference this clue
-      for (let r = 0; r < grid.length; r++) {
-        for (let c = 0; c < grid[r].length; c++) {
-          if (grid[r][c].type === 'clue-extension' && 
-              grid[r][c].extendedFrom?.row === row && 
-              grid[r][c].extendedFrom?.col === col) {
-            connected.push({ row: r, col: c, type: 'clue-extension' });
-          }
-        }
-      }
-    } else if (cell.type === 'clue-extension' && cell.extendedFrom) {
-      // Add the main clue cell
-      connected.push({ row: cell.extendedFrom.row, col: cell.extendedFrom.col, type: 'clue' });
-      
-      // Add this extension
-      connected.push({ row, col, type: 'clue-extension' });
-      
-      // Find all other extensions that reference the same clue
-      for (let r = 0; r < grid.length; r++) {
-        for (let c = 0; c < grid[r].length; c++) {
-          if (grid[r][c].type === 'clue-extension' && 
-              grid[r][c].extendedFrom?.row === cell.extendedFrom.row && 
-              grid[r][c].extendedFrom?.col === cell.extendedFrom.col &&
-              !(r === row && c === col)) {
-            connected.push({ row: r, col: c, type: 'clue-extension' });
-          }
-        }
-      }
     }
     
     return connected;
-  };
-  
-  // Merge selected clue cells
-  const mergeSelectedClueCells = () => {
-    if (selectedClueCells.length < 2) return;
-    
-    // Find the main clue cell (one with arrow direction)
-    const mainClue = selectedClueCells.find(({ row, col }) => 
-      grid[row][col].type === 'clue' && grid[row][col].arrowDirection
-    );
-    
-    if (!mainClue) {
-      alert('Please select at least one clue cell with an arrow direction as the main clue.');
-      return;
-    }
-    
-    const newGrid = [...grid];
-    
-    // Convert other selected cells to extensions
-    selectedClueCells.forEach(({ row, col }) => {
-      if (row !== mainClue.row || col !== mainClue.col) {
-        if (newGrid[row][col].type === 'clue' || newGrid[row][col].type === 'clue-extension') {
-          newGrid[row][col] = {
-            type: 'clue-extension',
-            value: '',
-            extendedFrom: { row: mainClue.row, col: mainClue.col }
-          };
-          console.log(`Converted cell (${row}, ${col}) to extension, extendedFrom: (${mainClue.row}, ${mainClue.col})`);
-        }
-      }
-    });
-    
-    console.log('Grid after merge:', newGrid);
-    onGridChange(newGrid);
-    
-    // Recalculate clues
-    const updatedClues = calculateAnswerSequences(newGrid);
-    if (onCluesUpdate) {
-      onCluesUpdate(updatedClues);
-    }
-    
-    // Reset selection
-    setSelectedClueCells([]);
-    setIsMultiSelectMode(false);
-    
-    alert(`Clue cells merged successfully! Created ${selectedClueCells.length - 1} extension(s) from main clue at (${mainClue.row}, ${mainClue.col})`);
-  };
-  
-  // Handle mouse up to complete the extension
-  const handleMouseUp = () => {
-    if (isDragging && dragStart && dragDirection && dragPreview.length > 0) {
-      // Convert preview cells to extension cells
-      const newGrid = [...grid];
-      
-      dragPreview.forEach(({ row, col }) => {
-        if (newGrid[row][col].type === 'letter') {
-          newGrid[row][col] = {
-            type: 'clue-extension',
-            value: '',
-            extendedFrom: { row: dragStart.row, col: dragStart.col }
-          };
-        }
-      });
-      
-      onGridChange(newGrid);
-      
-      // Recalculate clues
-      const updatedClues = calculateAnswerSequences(newGrid);
-      if (onCluesUpdate) {
-        onCluesUpdate(updatedClues);
-      }
-    }
-    
-    // Reset drag state
-    setIsDragging(false);
-    setDragStart(null);
-    setDragDirection(null);
-    setDragPreview([]);
   };
   const handleClickOutside = () => {
     if (contextMenu) {
@@ -2298,13 +2108,6 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
             >
               Clue
             </button>
-            <button 
-              className={`btn btn-sm ${cellType === 'clue-extension' ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setCellType('clue-extension')}
-              title="Create clue extensions for multi-part clues"
-            >
-              Clue Extension
-            </button>
           </div>
         </div>
         
@@ -2381,13 +2184,6 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
             style={{ marginLeft: '10px' }}
           >
             📚 View Saved Puzzles
-          </button>
-          <button 
-            className={`btn ${isMultiSelectMode ? 'btn-warning' : 'btn-secondary'}`}
-            onClick={toggleMultiSelectMode}
-            style={{ marginLeft: '10px' }}
-          >
-            {isMultiSelectMode ? '🔗 Multi-Select Active' : '🔗 Multi-Select'}
           </button>
           
           <button 
@@ -2649,7 +2445,32 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
               {row.map((cell, colIndex) => (
                 <div
                   key={`${rowIndex}-${colIndex}`}
-                  className={`grid-cell ${cell.type} ${selectedCell?.row === rowIndex && selectedCell?.col === colIndex ? 'selected' : ''} ${isAnswerCell(rowIndex, colIndex) ? 'answer-cell' : ''} ${cell.type === 'clue' && getConnectedClueCells(rowIndex, colIndex).some(c => c.type === 'clue-extension') ? 'has-extensions' : ''} ${selectedClueCells.some(selected => selected.row === rowIndex && selected.col === colIndex) ? 'multi-selected' : ''} ${selectedCellsForSuggestions.some(selected => selected.row === rowIndex && selected.col === colIndex) ? 'suggestion-selected' : ''} ${cell.type === 'letter' && cell.directionChange ? 'has-direction-changer' : ''}`}
+                  className={(() => {
+                    const classes = [
+                      'grid-cell',
+                      cell.type,
+                      selectedCell?.row === rowIndex && selectedCell?.col === colIndex ? 'selected' : '',
+                      isAnswerCell(rowIndex, colIndex) ? 'answer-cell' : '',
+                      selectedCellsForSuggestions.some(selected => selected.row === rowIndex && selected.col === colIndex) ? 'suggestion-selected' : '',
+                      cell.type === 'letter' && cell.directionChange ? 'has-direction-changer' : ''
+                    ].filter(Boolean).join(' ');
+                    
+                    // Debug logging for blue highlighting issue - focus on clue cell area
+                    if (rowIndex >= 2 && rowIndex <= 4 && colIndex >= 0 && colIndex <= 4) {
+                      console.log(`🔍 Cell (${rowIndex}, ${colIndex}):`, {
+                        cellType: cell.type,
+                        cellValue: cell.value,
+                        selectedCell: selectedCell,
+                        isSelected: selectedCell?.row === rowIndex && selectedCell?.col === colIndex,
+                        isAnswerCell: isAnswerCell(rowIndex, colIndex),
+                        isSuggestionSelected: selectedCellsForSuggestions.some(selected => selected.row === rowIndex && selected.col === colIndex),
+                        classes: classes,
+                        element: `div[data-row="${rowIndex}"][data-col="${colIndex}"]`
+                      });
+                    }
+                    
+                    return classes;
+                  })()}
                   data-direction-change={cell.type === 'letter' && cell.directionChange ? cell.directionChange : undefined}
                   onClick={(e) => handleCellClick(rowIndex, colIndex, e)}
                   onContextMenu={(e) => handleCellRightClick(e, rowIndex, colIndex)}
@@ -2821,11 +2642,7 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
                           }
                         })()}
                     </div>
-                  ) : (
-                    <div className="clue-extension-cell">
-                      {/* Extension cells are blank - no input, just visual */}
-                    </div>
-                  )}
+                  ) : null}
                 </div>
               ))}
             </div>
@@ -3191,8 +3008,6 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
           <li><strong>Auto-Advance:</strong> After placing a clue cell, automatically switches to letter mode, focuses on first answer cell, and advances to next cell when typing</li>
           <li><strong>Edit Clues:</strong> Click on clue text in Answer Sequences to edit it inline</li>
           <li><strong>Arrow Directions:</strong> Words only run EAST (right) or SOUTH (down) from clue cells</li>
-          <li><strong>Clue Extensions:</strong> Use Multi-Select mode to merge clue cells into extended areas</li>
-          <li><strong>Multi-Select Workflow:</strong> 1) Click "Multi-Select" button, 2) Click clue cells to select them, 3) Click "Merge Selected Cells" to create extensions</li>
           <li><strong>Word Suggestions:</strong> Suggestions appear automatically as you type or click on letter cells. Click any suggestion to apply it instantly!</li>
         </ul>
       </div>
@@ -3331,38 +3146,11 @@ const GridEditor: React.FC<GridEditorProps> = ({ grid, onGridChange, onCluesUpda
         </div>
       )}
       
-      {/* Multi-Select Controls */}
-      {isMultiSelectMode && (
-        <div className="multi-select-controls">
-          <div className="multi-select-info">
-            <strong>Multi-Select Mode:</strong> Click on clue cells to select them for merging
-          </div>
-          <div className="multi-select-actions">
-            <button 
-              className="btn btn-primary"
-              onClick={mergeSelectedClueCells}
-              disabled={selectedClueCells.length < 2}
-            >
-              🔗 Merge Selected Cells ({selectedClueCells.length})
-            </button>
-            <button 
-              className="btn btn-secondary"
-              onClick={() => {
-                setIsMultiSelectMode(false);
-                setSelectedClueCells([]);
-              }}
-            >
-              ✗ Cancel
-            </button>
-          </div>
-        </div>
-      )}
-      
       {/* Word-to-Clue Linking Controls */}
       {isLinkingMode && (
         <div className="multi-select-controls">
           <div className="multi-select-info">
-            <strong>Word Linking Mode:</strong> Click on a regular clue cell (not clue extension) to link it to "{selectedWordForLinking?.word}"
+            <strong>Word Linking Mode:</strong> Click on a clue cell to link it to "{selectedWordForLinking?.word}"
           </div>
           <div className="multi-select-actions">
             <button 

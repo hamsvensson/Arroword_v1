@@ -98,55 +98,6 @@
   border-color: #ffc107;
 }
 
-.grid-cell.clue-extension {
-  background: #fff3cd;
-  border-color: #ffc107;
-  opacity: 0.8;
-  cursor: pointer;
-}
-
-.grid-cell.clue-extension:hover {
-  opacity: 1;
-  background: #ffeaa7;
-}
-
-/* Border merging for connected clue cells */
-.grid-cell.clue-extension {
-  border-left: none;
-  border-top: none;
-  position: relative;
-}
-
-/* Add special styling for the main clue cell when it has extensions */
-.grid-cell.clue.has-extensions {
-  border-right: 2px solid #ffc107;
-  border-bottom: 2px solid #ffc107;
-}
-
-/* Visual connection between main clue and extensions */
-.grid-cell.clue-extension::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: linear-gradient(45deg, transparent 30%, rgba(255, 193, 7, 0.2) 30%, rgba(255, 193, 7, 0.2) 70%, transparent 70%);
-  pointer-events: none;
-}
-
-/* Add a subtle border pattern to show connection */
-.grid-cell.clue-extension::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  right: 2px;
-  bottom: 2px;
-  border: 1px dashed rgba(255, 193, 7, 0.4);
-  pointer-events: none;
-}
-
 /* Direction changer controls */
 .direction-changer-controls {
   display: flex;
@@ -190,26 +141,6 @@
 
 .grid-cell.letter.has-direction-changer[data-direction-change="vertical-to-horizontal"]::after {
   content: '↳';
-}
-
-/* Make extensions slightly different from main clue cells */
-.grid-cell.clue-extension {
-  background: #fff3cd;
-  opacity: 0.9;
-}
-
-.grid-cell.clue-extension:hover {
-  opacity: 1;
-  background: #ffeaa7;
-}
-
-.clue-extension-cell {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
 }
 
 .cell-input {
@@ -397,6 +328,57 @@ textarea.form-control {
 .grid-cell.selected {
   background: #e7f3ff;
   border-color: #007bff;
+}
+
+/* Force override any blue highlighting on clue cells */
+.grid-cell.clue {
+  background: #fff3cd !important;
+  border-color: #ffc107 !important;
+}
+
+.grid-cell.clue:focus {
+  background: #fff3cd !important;
+  border-color: #ffc107 !important;
+  box-shadow: none !important;
+}
+
+/* Prevent any blue highlighting on empty cells */
+.grid-cell:not(.clue):not(.letter) {
+  background: white !important;
+  border-color: #ccc !important;
+}
+
+.grid-cell:not(.clue):not(.letter):focus {
+  background: white !important;
+  border-color: #ccc !important;
+  box-shadow: none !important;
+}
+
+/* AGGRESSIVE OVERRIDE - Force all grid cells to have correct colors */
+.grid-cell {
+  background: white !important;
+  border-color: #ccc !important;
+}
+
+.grid-cell.clue {
+  background: #fff3cd !important;
+  border-color: #ffc107 !important;
+}
+
+.grid-cell.letter {
+  background: #f8f9fa !important;
+  border-color: #ccc !important;
+}
+
+.grid-cell.selected {
+  background: #e7f3ff !important;
+  border-color: #007bff !important;
+}
+
+.grid-cell:focus {
+  background: #f8f9fa !important;
+  border-color: #007bff !important;
+  box-shadow: 0 0 0 2px rgba(0, 123, 255, 0.25) !important;
 }
 
 .grid-cell.answer-cell {
@@ -673,20 +655,6 @@ textarea.form-control {
   justify-content: center;
 }
 
-.grid-cell.multi-selected {
-  background: #007bff !important;
-  color: white !important;
-  border: 2px solid #0056b3 !important;
-  box-shadow: 0 0 8px rgba(0, 123, 255, 0.5);
-}
-
-.grid-cell.multi-selected input {
-  color: white !important;
-}
-
-.grid-cell.multi-selected input::placeholder {
-  color: rgba(255, 255, 255, 0.7) !important;
-}
 
 .grid-cell.suggestion-selected {
   background: #28a745 !important;

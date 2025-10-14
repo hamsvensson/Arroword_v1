@@ -1,0 +1,32 @@
+{
+  "name": "arroword-v2.0",
+  "version": "2.0.0",
+  "description": "Arroword 2.0 - Swedish Crossword Puzzle Generator with Dynamic Canvas",
+  "main": "index.js",
+  "scripts": {
+    "dev:web": "cd web && npm run dev",
+    "dev:backend": "cd backend && npm run dev",
+    "dev": "concurrently \"npm run dev:backend\" \"npm run dev:web\"",
+    "build": "cd web && npm run build && cd ../backend && npm run build",
+    "test": "cd web && npm test && cd ../backend && npm test",
+    "install:all": "npm install && cd web && npm install && cd ../backend && npm install"
+  },
+  "keywords": [
+    "crossword",
+    "puzzle",
+    "swedish",
+    "arroword",
+    "generator",
+    "dynamic-canvas"
+  ],
+  "author": "Arroword Team",
+  "license": "MIT",
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  },
+  "workspaces": [
+    "web",
+    "backend",
+    "shared"
+  ]
+}
